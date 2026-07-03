@@ -106,6 +106,9 @@ socket.on('tile_restored', ({ question_id }) => {
 
 socket.on('buzz_update', ({ queue }) => {
   currentBuzzQueue = queue;
+  if (Array.isArray(queue) && queue.length > 0) {
+    hostStopMusic();
+  }
   renderOverlayBuzzQueue();
 });
 
