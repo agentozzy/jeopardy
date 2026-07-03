@@ -198,6 +198,41 @@ def test_admin_save_preserves_dd_eligible(client, data_file, monkeypatch):
     assert saved["board1"]["categories"][0]["questions"][0]["dd_eligible"] is False
 
 
+def test_admin_save_rejects_invalid_music_link(client, data_file, monkeypatch):
+    monkeypatch.setattr(flask_app, "DATA_FILE", data_file)
+    boards = default_boards()
+    boards["board1"]["categories"][0]["questions"][0]["audio_link"] = "http:youtube.com"
+
+    res = client.post(
+        "/admin/board1/save",
+        data=json.dumps(boards["board1"]),
+        content_type="application/json",
+    )
+    assert res.status_code == 200
+
+    with open(data_file) as f:
+        saved = json.load(f)
+    assert saved["board1"]["categories"][0]["questions"][0]["audio_link"] == ""
+
+
+def test_admin_save_preserves_valid_music_link(client, data_file, monkeypatch):
+    monkeypatch.setattr(flask_app, "DATA_FILE", data_file)
+    boards = default_boards()
+    valid = "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
+    boards["board1"]["categories"][0]["questions"][0]["audio_link"] = valid
+
+    res = client.post(
+        "/admin/board1/save",
+        data=json.dumps(boards["board1"]),
+        content_type="application/json",
+    )
+    assert res.status_code == 200
+
+    with open(data_file) as f:
+        saved = json.load(f)
+    assert saved["board1"]["categories"][0]["questions"][0]["audio_link"] == valid
+
+
 # ── /upload/image ─────────────────────────────────────────────────────────────
 
 def test_upload_image_no_file_returns_400(client):

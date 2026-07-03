@@ -26,6 +26,7 @@
       data-id="{{ q.id }}"
       data-question="{{ q.question | e }}"
       data-answer="{{ q.answer | e }}"
+      data-audio-link="{{ q.audio_link | default('') | e }}"
       data-points="{{ q.points }}"
     >
       <span class="points-display">€{{ q.points }}</span>
@@ -59,6 +60,7 @@
           if (!cell) return;
           cell.dataset.question = q.question || '';
           cell.dataset.answer   = q.answer   || '';
+          cell.dataset.audioLink = q.audio_link || '';
         });
       });
     } catch {}

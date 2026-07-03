@@ -33,12 +33,14 @@ function serializeBoard(boardId) {
     for (let qIdx = 0; qIdx < 5; qIdx++) {
       const qInput = document.querySelector(`.q-input[data-board="${boardId}"][data-cat-index="${catIdx}"][data-q-index="${qIdx}"]`);
       const aInput = document.querySelector(`.a-input[data-board="${boardId}"][data-cat-index="${catIdx}"][data-q-index="${qIdx}"]`);
+      const mInput = document.querySelector(`.music-input[data-board="${boardId}"][data-cat-index="${catIdx}"][data-q-index="${qIdx}"]`);
       const nddInput = document.querySelector(`.no-dd-input[data-board="${boardId}"][data-cat-index="${catIdx}"][data-q-index="${qIdx}"]`);
       questions.push({
         id: `q-${catIdx}-${qIdx}`,
         points: meta.point_multiplier * (qIdx + 1),
         question: qInput ? qInput.value.trim() : '',
         answer:   aInput ? aInput.value.trim() : '',
+        audio_link: mInput ? mInput.value.trim() : '',
         dd_eligible: nddInput ? !nddInput.checked : true
       });
     }
@@ -73,9 +75,11 @@ function loadBoard(boardId) {
       cat.questions.forEach((q, qIdx) => {
         const qInput = document.querySelector(`.q-input[data-board="${boardId}"][data-cat-index="${catIdx}"][data-q-index="${qIdx}"]`);
         const aInput = document.querySelector(`.a-input[data-board="${boardId}"][data-cat-index="${catIdx}"][data-q-index="${qIdx}"]`);
+        const mInput = document.querySelector(`.music-input[data-board="${boardId}"][data-cat-index="${catIdx}"][data-q-index="${qIdx}"]`);
         const nddInput = document.querySelector(`.no-dd-input[data-board="${boardId}"][data-cat-index="${catIdx}"][data-q-index="${qIdx}"]`);
         if (qInput) qInput.value = q.question;
         if (aInput) aInput.value = q.answer;
+        if (mInput) mInput.value = q.audio_link || '';
         if (nddInput) nddInput.checked = q.dd_eligible === false;
       });
     });
@@ -210,6 +214,48 @@ function normalizeBoard(board, boardId) {
       q.id = `q-${catIdx}-${qIdx}`;
     });
   });
+}
+
+function isYouTubeLink(url) {
+  try {
+    const parsed = new URL(url);
+    if (parsed.protocol !== 'https:') return false;
+    const host = parsed.hostname.toLowerCase().replace(/^www\./, '');
+    if (host === 'youtu.be') {
+      const id = parsed.pathname.split('/').filter(Boolean)[0];
+      return !!id;
+    }
+    if (host === 'youtube.com' || host === 'm.youtube.com') {
+      if (parsed.pathname === '/watch') {
+        return !!parsed.searchParams.get('v');
+      }
+      if (parsed.pathname.startsWith('/shorts/')) {
+        return parsed.pathname.split('/').filter(Boolean).length >= 2;
+      }
+      if (parsed.pathname.startsWith('/embed/')) {
+        return parsed.pathname.split('/').filter(Boolean).length >= 2;
+      }
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
+function validateMusicInput(input) {
+  const val = (input.value || '').trim();
+  const msg = input.nextElementSibling && input.nextElementSibling.classList.contains('music-link-error')
+    ? input.nextElementSibling
+    : null;
+
+  const isValid = !val || isYouTubeLink(val);
+  input.classList.toggle('invalid-link', !isValid);
+  if (msg) msg.classList.toggle('hidden', isValid);
+  return isValid;
+}
+
+function validateAllMusicInputs() {
+  document.querySelectorAll('.music-input').forEach(validateMusicInput);
 }
 
 // ── Reset ─────────────────────────────────────────────────────────────────────
@@ -398,10 +444,12 @@ let _dragSourceCat  = null; // { boardId, catIdx }
 function _getCellValues(cell) {
   const qInput  = cell.querySelector('.q-input');
   const aInput  = cell.querySelector('.a-input');
+  const mInput  = cell.querySelector('.music-input');
   const nddInput = cell.querySelector('.no-dd-input');
   return {
     question:    qInput  ? qInput.value  : '',
     answer:      aInput  ? aInput.value  : '',
+    audio_link:  mInput  ? mInput.value  : '',
     dd_eligible: nddInput ? !nddInput.checked : true
   };
 }
@@ -409,6 +457,7 @@ function _getCellValues(cell) {
 function _setCellValues(cell, vals) {
   const qInput   = cell.querySelector('.q-input');
   const aInput   = cell.querySelector('.a-input');
+  const mInput   = cell.querySelector('.music-input');
   const nddInput = cell.querySelector('.no-dd-input');
   // Remove ALL existing image previews (question and answer) before changing values
   cell.querySelectorAll('.q-img-preview').forEach(p => p.remove());
@@ -426,6 +475,10 @@ function _setCellValues(cell, vals) {
     aInput.dispatchEvent(new Event('input', { bubbles: true }));
     autoResize(aInput);
   }
+  if (mInput) {
+    mInput.value = vals.audio_link || '';
+    validateMusicInput(mInput);
+  }
   if (nddInput) nddInput.checked = !vals.dd_eligible;
 }
 
@@ -435,10 +488,12 @@ function _getCategoryValues(boardId, catIdx) {
   for (let qIdx = 0; qIdx < 5; qIdx++) {
     const qInput   = document.querySelector(`.q-input[data-board="${boardId}"][data-cat-index="${catIdx}"][data-q-index="${qIdx}"]`);
     const aInput   = document.querySelector(`.a-input[data-board="${boardId}"][data-cat-index="${catIdx}"][data-q-index="${qIdx}"]`);
+    const mInput   = document.querySelector(`.music-input[data-board="${boardId}"][data-cat-index="${catIdx}"][data-q-index="${qIdx}"]`);
     const nddInput = document.querySelector(`.no-dd-input[data-board="${boardId}"][data-cat-index="${catIdx}"][data-q-index="${qIdx}"]`);
     questions.push({
       question:    qInput   ? qInput.value        : '',
       answer:      aInput   ? aInput.value        : '',
+      audio_link:  mInput   ? mInput.value        : '',
       dd_eligible: nddInput ? !nddInput.checked   : true
     });
   }
@@ -649,6 +704,7 @@ document.addEventListener('DOMContentLoaded', () => {
   initImageDrop();
   initCellSwap();
   initCategorySwap();
+  validateAllMusicInputs();
   autoResizeAll();
 
   // Re-run after fonts finish loading — scrollHeight can be wrong if measured
@@ -661,6 +717,7 @@ document.addEventListener('DOMContentLoaded', () => {
   // Keep textareas expanded as the user types
   document.addEventListener('input', (e) => {
     if (e.target.matches('.q-input, .a-input')) autoResize(e.target);
+    if (e.target.matches('.music-input')) validateMusicInput(e.target);
   });
 
   // Lightbox close on backdrop click or Escape

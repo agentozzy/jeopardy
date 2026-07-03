@@ -7,6 +7,12 @@ let activeTile = null;   // {question_id, points}
 let scores = [];
 let currentBuzzQueue = [];   // latest queue from server
 let overlayBuzzerIndex = 0;  // which buzzer is currently "up"
+let hostOverlayYouTubeId = '';
+let hostOverlayMusicPlaying = false;
+let hostYouTubePlayer = null;
+let hostYouTubePlayerToken = 0;
+let hostYouTubeReady = false;
+let hostYouTubePendingPlay = false;
 
 // Daily Double overlay state
 let ddData = null;   // { question_id, points, eligible_player, player_names, max_cap }
@@ -69,14 +75,14 @@ socket.on('dd_tiles_set', ({ question_ids }) => {
   });
 });
 
-socket.on('tile_revealed', ({ question_id, question, points, is_daily_double, dd_player, dd_wager }) => {
+socket.on('tile_revealed', ({ question_id, question, points, audio_link, is_daily_double, dd_player, dd_wager }) => {
   if (is_daily_double) {
-    activeTile = { question_id, question, points: dd_wager, is_daily_double: true, dd_player };
+    activeTile = { question_id, question, points: dd_wager, is_daily_double: true, dd_player, audio_link };
   } else {
-    activeTile = { question_id, question, points };
+    activeTile = { question_id, question, points, audio_link };
   }
   overlayBuzzerIndex = 0;
-  openHostOverlay(question, is_daily_double ? dd_wager : points, is_daily_double, dd_player, dd_wager);
+  openHostOverlay(question, audio_link, is_daily_double ? dd_wager : points, is_daily_double, dd_player, dd_wager);
 });
 
 socket.on('answer_revealed', ({ answer }) => {
@@ -294,7 +300,7 @@ function hostUnblurQuestion() {
   if (hint) hint.classList.add('hidden');
 }
 
-function openHostOverlay(question, points, isDailyDouble, ddPlayer) {
+function openHostOverlay(question, audioLink, points, isDailyDouble, ddPlayer) {
   const overlay = document.getElementById('host-tile-overlay');
   const pointsEl = document.getElementById('host-overlay-points');
   if (isDailyDouble) {
@@ -305,6 +311,15 @@ function openHostOverlay(question, points, isDailyDouble, ddPlayer) {
   const textEl = document.getElementById('host-overlay-text');
   renderQuestionContent(question, textEl);
   textEl.className = 'overlay-text question-text';
+  hostStopMusic();
+  hostOverlayYouTubeId = youtubeVideoId(audioLink || '');
+  resetHostYouTubePlayerIfDifferentVideo();
+  const playBtn = document.getElementById('host-play-music-btn');
+  if (playBtn) {
+    playBtn.textContent = '▶ Play Music';
+    playBtn.classList.toggle('hidden', !hostOverlayYouTubeId);
+  }
+  prepareHostYouTubePlayer();
   // Ensure no leftover blur from a previous question
   const hint = document.getElementById('host-overlay-blur-hint');
   if (hint) hint.classList.add('hidden');
@@ -328,11 +343,178 @@ function openHostOverlay(question, points, isDailyDouble, ddPlayer) {
 }
 
 function closeHostOverlay() {
+  hostStopMusic();
   const overlay = document.getElementById('host-tile-overlay');
   overlay.classList.remove('active');
   overlay.addEventListener('transitionend', () => {
     overlay.classList.add('hidden');
   }, { once: true });
+}
+
+function hostToggleMusic() {
+  if (!hostOverlayYouTubeId) return;
+  const btn = document.getElementById('host-play-music-btn');
+  if (!btn) return;
+
+  if (!hostYouTubePlayer || !hostYouTubeReady) {
+    hostYouTubePendingPlay = true;
+    btn.textContent = 'Loading…';
+    toggleHostYouTube(btn);
+    return;
+  }
+
+  toggleHostYouTube(btn);
+}
+
+function hostStopMusic() {
+  const btn = document.getElementById('host-play-music-btn');
+  if (hostYouTubePlayer && typeof hostYouTubePlayer.pauseVideo === 'function') {
+    hostYouTubePlayer.pauseVideo();
+  }
+  hostOverlayMusicPlaying = false;
+  if (btn) btn.textContent = '▶ Play Music';
+}
+
+async function toggleHostYouTube(btn) {
+  btn.disabled = true;
+  try {
+    await ensureYouTubeApi();
+    ensureHostPlayerMount();
+    if (!hostYouTubePlayer) {
+      hostYouTubePendingPlay = true;
+      createHostYouTubePlayer(btn);
+      return;
+    }
+
+    let currentId = '';
+    try {
+      const currentData = hostYouTubePlayer.getVideoData ? hostYouTubePlayer.getVideoData() : null;
+      currentId = currentData ? currentData.video_id : '';
+    } catch {
+      destroyHostYouTubePlayer();
+      createHostYouTubePlayer(btn);
+      return;
+    }
+    if (currentId !== hostOverlayYouTubeId) {
+      destroyHostYouTubePlayer();
+      hostYouTubePendingPlay = true;
+      createHostYouTubePlayer(btn);
+      return;
+    }
+
+    if (hostOverlayMusicPlaying) {
+      hostYouTubePlayer.pauseVideo();
+      hostOverlayMusicPlaying = false;
+      btn.textContent = '▶ Play Music';
+    } else {
+      hostYouTubePlayer.playVideo();
+      hostOverlayMusicPlaying = true;
+      btn.textContent = '■ Stop Music';
+    }
+  } catch {
+    btn.textContent = 'Playback unavailable';
+    setTimeout(() => {
+      if (!hostOverlayMusicPlaying) btn.textContent = '▶ Play Music';
+    }, 1200);
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+function createHostYouTubePlayer(btn) {
+  const token = ++hostYouTubePlayerToken;
+  hostYouTubeReady = false;
+  hostYouTubePlayer = new YT.Player('host-overlay-music-player', {
+    videoId: hostOverlayYouTubeId,
+    playerVars: {
+      autoplay: 1,
+      controls: 0,
+      disablekb: 1,
+      playsinline: 1,
+      rel: 0
+    },
+    events: {
+      onReady: (event) => {
+        if (token !== hostYouTubePlayerToken) return;
+        hostYouTubeReady = true;
+        if (hostYouTubePendingPlay) {
+          hostYouTubePendingPlay = false;
+          event.target.playVideo();
+        }
+      },
+      onStateChange: (event) => {
+        if (token !== hostYouTubePlayerToken) return;
+        hostOverlayMusicPlaying = event.data === YT.PlayerState.PLAYING;
+        if (hostOverlayMusicPlaying) hostYouTubePendingPlay = false;
+        const playBtn = document.getElementById('host-play-music-btn');
+        if (playBtn) {
+          playBtn.textContent = hostOverlayMusicPlaying ? '■ Stop Music' : '▶ Play Music';
+        }
+      },
+      onError: () => {
+        if (token !== hostYouTubePlayerToken) return;
+        hostOverlayMusicPlaying = false;
+        hostYouTubeReady = false;
+        hostYouTubePendingPlay = false;
+        const playBtn = document.getElementById('host-play-music-btn');
+        if (playBtn) playBtn.textContent = 'Playback unavailable';
+        destroyHostYouTubePlayer();
+      }
+    }
+  });
+  hostOverlayMusicPlaying = false;
+  if (btn) btn.textContent = 'Loading…';
+}
+
+function destroyHostYouTubePlayer() {
+  hostYouTubePlayerToken += 1;
+  hostYouTubePlayer = null;
+  hostOverlayMusicPlaying = false;
+  hostYouTubeReady = false;
+  hostYouTubePendingPlay = false;
+  const wrap = document.getElementById('host-overlay-music-player-wrap');
+  if (wrap) {
+    wrap.innerHTML = '<div id="host-overlay-music-player"></div>';
+  }
+}
+
+function ensureHostPlayerMount() {
+  if (document.getElementById('host-overlay-music-player')) return;
+  const wrap = document.getElementById('host-overlay-music-player-wrap');
+  if (!wrap) return;
+  const div = document.createElement('div');
+  div.id = 'host-overlay-music-player';
+  wrap.appendChild(div);
+}
+
+function resetHostYouTubePlayerIfDifferentVideo() {
+  if (!hostYouTubePlayer) return;
+  const currentData = hostYouTubePlayer.getVideoData ? hostYouTubePlayer.getVideoData() : null;
+  const currentId = currentData ? currentData.video_id : '';
+  if (currentId !== hostOverlayYouTubeId) {
+    destroyHostYouTubePlayer();
+    hostOverlayMusicPlaying = false;
+  }
+}
+
+async function prepareHostYouTubePlayer() {
+  if (!hostOverlayYouTubeId) return;
+  try {
+    await ensureYouTubeApi();
+    ensureHostPlayerMount();
+    if (!hostYouTubePlayer) {
+      createHostYouTubePlayer();
+      return;
+    }
+    const currentData = hostYouTubePlayer.getVideoData ? hostYouTubePlayer.getVideoData() : null;
+    const currentId = currentData ? currentData.video_id : '';
+    if (currentId !== hostOverlayYouTubeId) {
+      destroyHostYouTubePlayer();
+      createHostYouTubePlayer();
+    }
+  } catch {
+    destroyHostYouTubePlayer();
+  }
 }
 
 function hostRevealAnswer() {
@@ -744,4 +926,57 @@ function escHtml(s) {
 
 function cssId(name) {
   return encodeURIComponent(name).replace(/%/g,'_');
+}
+
+function youtubeVideoId(rawUrl) {
+  if (!rawUrl) return '';
+  let url;
+  try {
+    url = new URL(rawUrl);
+  } catch {
+    return '';
+  }
+
+  const host = url.hostname.toLowerCase().replace(/^www\./, '');
+
+  if (host === 'youtu.be') {
+    const id = url.pathname.split('/').filter(Boolean)[0];
+    return id || '';
+  }
+
+  if (host === 'youtube.com' || host === 'm.youtube.com') {
+    if (url.pathname === '/watch') {
+      const id = url.searchParams.get('v');
+      return id || '';
+    }
+    if (url.pathname.startsWith('/shorts/')) {
+      const id = url.pathname.split('/')[2];
+      return id || '';
+    }
+    if (url.pathname.startsWith('/embed/')) {
+      const id = url.pathname.split('/')[2];
+      return id || '';
+    }
+  }
+
+  return '';
+}
+
+let ytApiPromise = null;
+function ensureYouTubeApi() {
+  if (window.YT && window.YT.Player) return Promise.resolve();
+  if (ytApiPromise) return ytApiPromise;
+  ytApiPromise = new Promise((resolve) => {
+    const prev = window.onYouTubeIframeAPIReady;
+    window.onYouTubeIframeAPIReady = () => {
+      if (typeof prev === 'function') prev();
+      resolve();
+    };
+    if (!document.querySelector('script[src="https://www.youtube.com/iframe_api"]')) {
+      const script = document.createElement('script');
+      script.src = 'https://www.youtube.com/iframe_api';
+      document.head.appendChild(script);
+    }
+  });
+  return ytApiPromise;
 }

@@ -114,9 +114,13 @@
       <div id="host-overlay-text" class="overlay-text question-text" onclick="hostUnblurQuestion()"></div>
       <div id="host-overlay-blur-hint" class="hidden">👁 Click question to reveal</div>
       <div class="overlay-actions" style="margin-top:1rem">
+        <button id="host-play-music-btn" class="btn btn-secondary hidden" onclick="hostToggleMusic()">▶ Play Music</button>
         <button id="host-reveal-answer-btn" class="btn btn-gold" onclick="hostRevealAnswer()">Reveal Answer</button>
         <button class="btn btn-secondary" onclick="hostMarkUsed()">Mark Used &amp; Close</button>
         <button class="btn btn-secondary" onclick="closeHostOverlay()">Close (keep open)</button>
+      </div>
+      <div id="host-overlay-music-player-wrap" style="position:absolute;width:1px;height:1px;overflow:hidden;opacity:0;pointer-events:none" aria-hidden="true">
+        <div id="host-overlay-music-player"></div>
       </div>
       <!-- Buzz queue corner -->
       <div id="overlay-buzz-queue" class="overlay-buzz-queue"></div>

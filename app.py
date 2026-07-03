@@ -4,6 +4,7 @@ import random
 import string
 import time
 import hashlib
+from urllib.parse import urlparse, parse_qs
 
 from gevent import monkey
 monkey.patch_all()
@@ -44,7 +45,8 @@ def default_boards():
                     "id": f"q-{cat_idx}-{q_idx}",
                     "points": points,
                     "question": "",
-                    "answer": ""
+                    "answer": "",
+                    "audio_link": ""
                 })
             categories.append({
                 "id": f"cat-{cat_idx}",
@@ -124,6 +126,38 @@ def _adjust_score(sess: dict, name: str, delta: int):
             return
 
 
+def _is_valid_youtube_url(raw_url: str) -> bool:
+    try:
+        parsed = urlparse(raw_url)
+    except Exception:
+        return False
+    if parsed.scheme != "https":
+        return False
+    host = parsed.netloc.lower().replace("www.", "")
+    if host == "youtu.be":
+        return bool(parsed.path.strip("/"))
+    if host in {"youtube.com", "m.youtube.com"}:
+        if parsed.path == "/watch":
+            return bool(parse_qs(parsed.query).get("v", [""])[0])
+        if parsed.path.startswith("/shorts/"):
+            return len([p for p in parsed.path.split("/") if p]) >= 2
+        if parsed.path.startswith("/embed/"):
+            return len([p for p in parsed.path.split("/") if p]) >= 2
+    return False
+
+
+def _sanitize_board_audio_links(board: dict):
+    for cat in board.get("categories", []):
+        for q in cat.get("questions", []):
+            raw = (q.get("audio_link") or "").strip()
+            if not raw:
+                q["audio_link"] = ""
+            elif _is_valid_youtube_url(raw):
+                q["audio_link"] = raw
+            else:
+                q["audio_link"] = ""
+
+
 # ── HTTP Routes ──────────────────────────────────────────────────────────────
 
 @app.route("/")
@@ -175,6 +209,8 @@ def admin_save(board_id):
     payload = request.get_json(force=True)
     if not payload:
         return jsonify({"status": "error", "message": "No JSON payload"}), 400
+    if isinstance(payload, dict):
+        _sanitize_board_audio_links(payload)
     boards[board_id] = payload
     save_boards(boards)
     return jsonify({"status": "ok"})
@@ -449,7 +485,8 @@ def on_host_reveal_tile(data):
         socketio.emit("tile_revealed", {
             "question_id": qid,
             "question": q_data["question"],
-            "points": q_data["points"]
+            "points": q_data["points"],
+            "audio_link": q_data.get("audio_link", "")
         }, room=code)
 
 
@@ -623,6 +660,7 @@ def on_host_dd_set_wager(data):
         "question_id": qid,
         "question": q_data["question"],
         "points": q_data["points"],
+        "audio_link": q_data.get("audio_link", ""),
         "is_daily_double": True,
         "dd_player": player_name,
         "dd_wager": wager

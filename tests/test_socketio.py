@@ -496,7 +496,9 @@ def test_non_dd_tile_emits_tile_revealed(host_with_round2_session):
     non_dd_qid = next(qid for qid in all_ids if qid not in sessions[code]['daily_doubles'])
     host.emit('host_reveal_tile', {'code': code, 'question_id': non_dd_qid})
     received = host.get_received()
-    assert next((e for e in received if e['name'] == 'tile_revealed'), None) is not None
+    tile_event = next((e for e in received if e['name'] == 'tile_revealed'), None)
+    assert tile_event is not None
+    assert 'audio_link' in tile_event['args'][0]
     assert next((e for e in received if e['name'] == 'daily_double_revealed'), None) is None
 
 

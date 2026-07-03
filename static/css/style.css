@@ -329,7 +329,8 @@ body {
 
 .cat-title-input,
 .q-input,
-.a-input {
+.a-input,
+.music-input {
   width: 100%;
   background: #0a0a2a;
   border: 1px solid var(--border);
@@ -352,9 +353,20 @@ body {
 
 .cat-title-input:focus,
 .q-input:focus,
-.a-input:focus {
+.a-input:focus,
+.music-input:focus {
   outline: none;
   border-color: var(--gold);
+}
+
+.music-input.invalid-link {
+  border-color: #8c2a2a;
+}
+
+.music-link-error {
+  font-size: 0.72rem;
+  color: #ff9a9a;
+  margin-top: 0.25rem;
 }
 
 /* ── Toast ── */
