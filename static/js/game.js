@@ -81,6 +81,7 @@ function openOverlay(cell) {
   const textEl = document.getElementById('overlay-text');
   renderQuestionContent(cell.dataset.question, textEl);
   stopOverlayMusic();
+  overlayYouTubePendingPlay = false;
   const source = musicSource(cell.dataset.audioLink || '');
   overlayYoutubeId = source.youtubeId;
   resetOverlayYouTubePlayerIfDifferentVideo();
@@ -193,7 +194,6 @@ function stopOverlayMusic() {
 }
 
 async function toggleYouTube(btn) {
-  btn.disabled = true;
   try {
     await ensureYouTubeApi();
     ensureOverlayPlayerMount();
@@ -233,8 +233,6 @@ async function toggleYouTube(btn) {
     setTimeout(() => {
       if (!overlayMusicPlaying) btn.textContent = '▶ Play Music';
     }, 1200);
-  } finally {
-    btn.disabled = false;
   }
 }
 
@@ -244,7 +242,7 @@ function createOverlayYouTubePlayer(btn) {
   overlayYouTubePlayer = new YT.Player('overlay-music-player', {
     videoId: overlayYoutubeId,
     playerVars: {
-      autoplay: 1,
+      autoplay: 0,
       controls: 0,
       disablekb: 1,
       playsinline: 1,

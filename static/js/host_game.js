@@ -315,6 +315,7 @@ function openHostOverlay(question, audioLink, points, isDailyDouble, ddPlayer) {
   renderQuestionContent(question, textEl);
   textEl.className = 'overlay-text question-text';
   hostStopMusic();
+  hostYouTubePendingPlay = false;
   hostOverlayYouTubeId = youtubeVideoId(audioLink || '');
   resetHostYouTubePlayerIfDifferentVideo();
   const playBtn = document.getElementById('host-play-music-btn');
@@ -379,7 +380,6 @@ function hostStopMusic() {
 }
 
 async function toggleHostYouTube(btn) {
-  btn.disabled = true;
   try {
     await ensureYouTubeApi();
     ensureHostPlayerMount();
@@ -419,8 +419,6 @@ async function toggleHostYouTube(btn) {
     setTimeout(() => {
       if (!hostOverlayMusicPlaying) btn.textContent = '▶ Play Music';
     }, 1200);
-  } finally {
-    btn.disabled = false;
   }
 }
 
@@ -430,7 +428,7 @@ function createHostYouTubePlayer(btn) {
   hostYouTubePlayer = new YT.Player('host-overlay-music-player', {
     videoId: hostOverlayYouTubeId,
     playerVars: {
-      autoplay: 1,
+      autoplay: 0,
       controls: 0,
       disablekb: 1,
       playsinline: 1,
