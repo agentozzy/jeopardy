@@ -8,7 +8,7 @@ from app import default_boards, load_boards, save_boards, _is_valid_youtube_url
 
 def test_default_boards_returns_two_boards():
     boards = default_boards()
-    assert set(boards.keys()) == {"board1", "board2"}
+    assert set(boards.keys()) == {"board1", "board2", "final"}
 
 
 def test_default_boards_have_five_categories():
@@ -55,6 +55,8 @@ def test_board2_multiplier():
 def test_question_ids_are_unique():
     boards = default_boards()
     for board_id, board in boards.items():
+        if board_id == "final":  # Skip final, it has different structure
+            continue
         ids = [q["id"] for cat in board["categories"] for q in cat["questions"]]
         assert len(ids) == len(set(ids)), f"Duplicate question IDs in {board_id}"
 
@@ -62,6 +64,8 @@ def test_question_ids_are_unique():
 def test_category_ids_are_unique():
     boards = default_boards()
     for board_id, board in boards.items():
+        if board_id == "final":  # Skip final, it has different structure
+            continue
         ids = [cat["id"] for cat in board["categories"]]
         assert len(ids) == len(set(ids)), f"Duplicate category IDs in {board_id}"
 
@@ -86,7 +90,7 @@ def test_load_creates_file_if_missing(tmp_path, monkeypatch):
     assert not os.path.exists(test_file)
     boards = load_boards()
     assert os.path.exists(test_file)
-    assert set(boards.keys()) == {"board1", "board2"}
+    assert set(boards.keys()) == {"board1", "board2", "final"}
 
 
 def test_save_boards_writes_valid_json(tmp_path, monkeypatch):
@@ -106,6 +110,8 @@ def test_questions_have_required_fields():
     boards = default_boards()
     required = {"id", "points", "question", "answer"}
     for board_id, board in boards.items():
+        if board_id == "final":  # Skip final, it has different structure
+            continue
         for cat in board["categories"]:
             for q in cat["questions"]:
                 assert required.issubset(q.keys()), f"Missing fields in {board_id}/{cat['id']}"
@@ -115,6 +121,8 @@ def test_default_questions_have_no_dd_eligible_field():
     """Default questions omit dd_eligible so _pick_daily_doubles treats them all as eligible."""
     boards = default_boards()
     for board_id, board in boards.items():
+        if board_id == "final":  # Skip final, it has different structure
+            continue
         for cat in board["categories"]:
             for q in cat["questions"]:
                 assert "dd_eligible" not in q, (
@@ -125,6 +133,8 @@ def test_default_questions_have_no_dd_eligible_field():
 def test_default_questions_have_empty_audio_link_field():
     boards = default_boards()
     for board_id, board in boards.items():
+        if board_id == "final":  # Skip final, it has different structure
+            continue
         for cat in board["categories"]:
             for q in cat["questions"]:
                 assert "audio_link" in q, f"audio_link missing in {board_id}/{cat['id']}/{q['id']}"

@@ -4,12 +4,14 @@ import random
 import string
 import time
 import hashlib
+import zipfile
+import io
 from urllib.parse import urlparse, parse_qs
 
 from gevent import monkey
 monkey.patch_all()
 
-from flask import Flask, render_template, request, jsonify, abort, redirect, url_for, send_from_directory
+from flask import Flask, render_template, request, jsonify, abort, redirect, url_for, send_from_directory, send_file
 from flask_socketio import SocketIO, emit, join_room
 from werkzeug.utils import secure_filename
 
@@ -58,6 +60,12 @@ def default_boards():
             "point_multiplier": multiplier,
             "categories": categories
         }
+    # Add default final jeopardy
+    boards["final"] = {
+        "category": "",
+        "question": "",
+        "answer": ""
+    }
     return boards
 
 
@@ -209,7 +217,8 @@ def admin_save(board_id):
     payload = request.get_json(force=True)
     if not payload:
         return jsonify({"status": "error", "message": "No JSON payload"}), 400
-    if isinstance(payload, dict):
+    # Only sanitize audio links for board1/board2, not final
+    if isinstance(payload, dict) and board_id in ['board1', 'board2']:
         _sanitize_board_audio_links(payload)
     boards[board_id] = payload
     save_boards(boards)
@@ -225,6 +234,98 @@ def final_edit():
 def edit_boards():
     boards = load_boards()
     return render_template("edit.html", boards=boards)
+
+
+@app.route("/export/images", methods=["POST"])
+def export_images():
+    """Export all uploaded images used in boards as a zip file.
+    Accepts boards data via POST to avoid modifying server's boards.json."""
+    try:
+        boards_data = request.get_json(force=True)
+    except Exception:
+        boards_data = None
+    
+    if not boards_data:
+        return jsonify({"error": "No boards data provided"}), 400
+    
+    image_urls = set()
+    
+    # DEBUG: Log what we're searching through
+    app.logger.info(f"Searching for images in boards: {list(boards_data.keys())}")
+    
+    # Extract images from board1 and board2
+    for board_key in ['board1', 'board2']:
+        if board_key in boards_data:
+            board = boards_data[board_key]
+            for cat in board.get('categories', []):
+                for q in cat.get('questions', []):
+                    # Check question and answer fields
+                    for field in ['question', 'answer']:
+                        text = q.get(field, '')
+                        if text.startswith('[img]'):
+                            # Extract URL, handling optional caption
+                            url = text[5:]  # Remove [img] prefix
+                            cap_idx = url.find('[cap]')
+                            if cap_idx != -1:
+                                url = url[:cap_idx]
+                            image_urls.add(url.strip())
+                            app.logger.info(f"Found image in {board_key}: {url.strip()}")
+    
+    # Extract images from final jeopardy
+    if 'final' in boards_data:
+        final = boards_data['final']
+        for field in ['question', 'answer']:
+            text = final.get(field, '')
+            if text.startswith('[img]'):
+                url = text[5:]
+                cap_idx = url.find('[cap]')
+                if cap_idx != -1:
+                    url = url[:cap_idx]
+                image_urls.add(url.strip())
+                app.logger.info(f"Found image in final: {url.strip()}")
+    
+    app.logger.info(f"Total unique image URLs found: {len(image_urls)}")
+    
+    # Filter for local uploaded images only (in /uploads/ directory)
+    local_images = []
+    for url in image_urls:
+        # Parse the URL to get just the path
+        if url.startswith('/uploads/'):
+            filename = url.split('/uploads/')[-1]
+            filepath = os.path.join(app.config['UPLOAD_FOLDER'], filename)
+            if os.path.exists(filepath):
+                local_images.append((filename, filepath))
+                app.logger.info(f"Found local image file: {filename}")
+    
+    if not local_images:
+        # Check if there are ANY uploaded files to provide better error message
+        uploaded_files = [f for f in os.listdir(app.config['UPLOAD_FOLDER']) 
+                         if os.path.isfile(os.path.join(app.config['UPLOAD_FOLDER'], f))]
+        app.logger.warning(f"No images found. Uploaded files in folder: {len(uploaded_files)}")
+        if uploaded_files:
+            return jsonify({
+                "error": "No images found in boards. Make sure your questions/answers contain [img]/uploads/... references.",
+                "debug": {
+                    "uploaded_files_count": len(uploaded_files),
+                    "image_urls_found": list(image_urls)
+                }
+            }), 404
+        else:
+            return jsonify({"error": "No uploaded images found"}), 404
+    
+    # Create zip file in memory
+    zip_buffer = io.BytesIO()
+    with zipfile.ZipFile(zip_buffer, 'w', zipfile.ZIP_DEFLATED) as zip_file:
+        for filename, filepath in local_images:
+            zip_file.write(filepath, filename)
+    
+    zip_buffer.seek(0)
+    return send_file(
+        zip_buffer,
+        mimetype='application/zip',
+        as_attachment=True,
+        download_name='jeopardy-images.zip'
+    )
 
 
 @app.route("/uploads/<path:filename>")

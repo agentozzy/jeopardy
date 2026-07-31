@@ -318,3 +318,173 @@ def test_uploaded_file_served(client, tmp_path, monkeypatch):
     res = client.get("/uploads/hello.txt")
     assert res.status_code == 200
     assert res.data == b"hello"
+
+
+# ── /admin/<board_id>/save ────────────────────────────────────────────────────
+
+def test_admin_save_board1(client, data_file):
+    """Test saving board1 updates the data file."""
+    test_board = {
+        "label": "Test Board",
+        "point_multiplier": 100,
+        "categories": []
+    }
+    res = client.post(
+        "/admin/board1/save",
+        data=json.dumps(test_board),
+        content_type="application/json"
+    )
+    assert res.status_code == 200
+    assert res.json["status"] == "ok"
+    
+    # Verify it was saved
+    with open(data_file) as f:
+        saved = json.load(f)
+    assert saved["board1"]["label"] == "Test Board"
+
+
+def test_admin_save_final(client, data_file):
+    """Test saving final jeopardy data."""
+    test_final = {
+        "category": "Test Category",
+        "question": "[img]/uploads/test.jpg",
+        "answer": "Test Answer"
+    }
+    res = client.post(
+        "/admin/final/save",
+        data=json.dumps(test_final),
+        content_type="application/json"
+    )
+    assert res.status_code == 200
+    assert res.json["status"] == "ok"
+    
+    # Verify it was saved
+    with open(data_file) as f:
+        saved = json.load(f)
+    assert saved["final"]["category"] == "Test Category"
+    assert saved["final"]["question"] == "[img]/uploads/test.jpg"
+
+
+def test_admin_save_invalid_board_404(client):
+    """Test saving to invalid board returns 404."""
+    res = client.post(
+        "/admin/invalid/save",
+        data=json.dumps({}),
+        content_type="application/json"
+    )
+    assert res.status_code == 404
+
+
+# ── /export/images ─────────────────────────────────────────────────────────────
+
+def test_export_images_no_images(client):
+    """Test exporting when no images exist in boards."""
+    boards_data = default_boards()
+    res = client.post(
+        "/export/images",
+        data=json.dumps(boards_data),
+        content_type="application/json"
+    )
+    assert res.status_code == 404
+    data = res.json
+    assert "error" in data
+    assert "No images found" in data["error"] or "No uploaded images found" in data["error"]
+
+
+def test_export_images_with_images(client, data_file, tmp_path, monkeypatch):
+    """Test exporting images when they exist in boards and on disk."""
+    upload_folder = tmp_path / "uploads"
+    upload_folder.mkdir()
+    monkeypatch.setitem(flask_app.app.config, "UPLOAD_FOLDER", str(upload_folder))
+    
+    # Create test image files
+    test_img1 = upload_folder / "test1.jpg"
+    test_img2 = upload_folder / "test2.png"
+    test_img1.write_bytes(b"fake image 1")
+    test_img2.write_bytes(b"fake image 2")
+    
+    # Create boards with image references
+    boards = default_boards()
+    boards["board1"]["categories"][0]["questions"][0]["question"] = "[img]/uploads/test1.jpg"
+    boards["board1"]["categories"][0]["questions"][1]["answer"] = "[img]/uploads/test2.png[cap]A caption"
+    boards["final"]["question"] = "[img]/uploads/test1.jpg"
+    
+    # Test export with POST data
+    res = client.post(
+        "/export/images",
+        data=json.dumps(boards),
+        content_type="application/json"
+    )
+    assert res.status_code == 200
+    assert res.content_type == "application/zip"
+    
+    # Verify zip contains the images
+    import zipfile
+    zip_data = io.BytesIO(res.data)
+    with zipfile.ZipFile(zip_data, 'r') as zf:
+        names = zf.namelist()
+        assert "test1.jpg" in names
+        assert "test2.png" in names
+        assert len(names) == 2  # Only 2 unique images
+
+
+def test_export_images_files_exist_but_not_in_boards(client, tmp_path, monkeypatch):
+    """Test when files exist in uploads but aren't referenced in boards."""
+    upload_folder = tmp_path / "uploads"
+    upload_folder.mkdir()
+    monkeypatch.setitem(flask_app.app.config, "UPLOAD_FOLDER", str(upload_folder))
+    
+    # Create image files
+    (upload_folder / "orphan.jpg").write_bytes(b"orphan image")
+    
+    # Boards have no image references (default empty questions)
+    boards = default_boards()
+    res = client.post(
+        "/export/images",
+        data=json.dumps(boards),
+        content_type="application/json"
+    )
+    assert res.status_code == 404
+    data = res.json
+    assert "No images found in boards" in data["error"]
+    # Should have debug info showing there are uploaded files
+    if "debug" in data:
+        assert data["debug"]["uploaded_files_count"] == 1
+
+
+def test_export_images_caption_parsed_correctly(client, data_file, tmp_path, monkeypatch):
+    """Test that image URLs with captions are parsed correctly."""
+    upload_folder = tmp_path / "uploads"
+    upload_folder.mkdir()
+    monkeypatch.setitem(flask_app.app.config, "UPLOAD_FOLDER", str(upload_folder))
+    
+    # Create test image
+    test_img = upload_folder / "captioned.jpg"
+    test_img.write_bytes(b"captioned image")
+    
+    # Add image with caption to board
+    boards = default_boards()
+    boards["board1"]["categories"][0]["questions"][0]["question"] = "[img]/uploads/captioned.jpg[cap]This is a caption"
+    
+    # Test export
+    res = client.post(
+        "/export/images",
+        data=json.dumps(boards),
+        content_type="application/json"
+    )
+    assert res.status_code == 200
+    
+    # Verify zip contains the image
+    import zipfile
+    zip_data = io.BytesIO(res.data)
+    with zipfile.ZipFile(zip_data, 'r') as zf:
+        assert "captioned.jpg" in zf.namelist()
+
+
+def test_export_images_no_post_data(client):
+    """Test that export requires POST data."""
+    res = client.post("/export/images")
+    assert res.status_code == 400
+    data = res.json
+    assert data is not None
+    assert "error" in data

@@ -136,6 +136,42 @@ function exportOne(which) {
   downloadJson(data, filename);
 }
 
+function exportImages() {
+  // Send current boards data to server to extract and zip images
+  const boardsData = {
+    board1: serializeBoard('board1'),
+    board2: serializeBoard('board2'),
+    final: serializeFinal()
+  };
+  
+  fetch('/export/images', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(boardsData)
+  })
+  .then(response => {
+    if (!response.ok) {
+      return response.json().then(err => {
+        throw new Error(err.error || 'Export failed');
+      });
+    }
+    return response.blob();
+  })
+  .then(blob => {
+    // Download the zip file
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'jeopardy-images.zip';
+    a.click();
+    URL.revokeObjectURL(url);
+  })
+  .catch(err => {
+    console.error('Export error:', err);
+    showToast(err.message || 'Error exporting images', true);
+  });
+}
+
 function downloadJson(data, filename) {
   const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
   const url = URL.createObjectURL(blob);
