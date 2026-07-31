@@ -595,6 +595,8 @@ function renderOverlayBuzzQueue() {
       ctrl.classList.remove('hidden');
     } else {
       ctrl.classList.add('hidden');
+      // Auto-unblur when everyone in the queue has answered
+      hostUnblurQuestion();
     }
   }
 }
