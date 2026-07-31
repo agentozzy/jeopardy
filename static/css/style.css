@@ -603,6 +603,8 @@ body {
   margin-top: 0.4rem;
   text-align: center;
   opacity: 0.75;
+  cursor: pointer;
+  pointer-events: all;
 }
 #host-overlay-blur-hint.hidden { display: none; }
 
