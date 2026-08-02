@@ -330,7 +330,8 @@ body {
 .cat-title-input,
 .q-input,
 .a-input,
-.music-input {
+.music-input,
+.timer-input {
   width: 100%;
   background: #0a0a2a;
   border: 1px solid var(--border);
@@ -354,12 +355,17 @@ body {
 .cat-title-input:focus,
 .q-input:focus,
 .a-input:focus,
-.music-input:focus {
+.music-input:focus,
+.timer-input:focus {
   outline: none;
   border-color: var(--gold);
 }
 
 .music-input.invalid-link {
+  border-color: #8c2a2a;
+}
+
+.timer-input.invalid-timer {
   border-color: #8c2a2a;
 }
 
@@ -1155,6 +1161,35 @@ body {
   font-family: 'Oswald', sans-serif;
   color: var(--gold);
   font-size: 1.2rem;
+}
+
+/* ── Buzz Timer ──────────────────────────────────────────────────────────── */
+.overlay-buzz-timer, .player-buzz-timer {
+  margin: 0.75rem auto;
+  max-width: 220px;
+}
+.buzz-timer-bar {
+  height: 8px;
+  background: rgba(255, 255, 255, 0.2);
+  border-radius: 4px;
+  overflow: hidden;
+  margin-bottom: 0.4rem;
+}
+.buzz-timer-fill {
+  height: 100%;
+  background: #FFD700;
+  width: 100%;
+  transition: width 0.1s linear;
+}
+.buzz-timer-text {
+  font-family: 'Oswald', sans-serif;
+  font-size: 1.8rem;
+  color: var(--gold);
+  text-align: center;
+  font-weight: 700;
+}
+.player-buzz-timer {
+  margin: 1rem auto 1.5rem;
 }
 
 /* ═══════════════════════════════════════════════════════

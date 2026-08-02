@@ -5,6 +5,11 @@
   <div class="admin-header">
     <h1>Edit Boards</h1>
     <div class="admin-actions">
+      <!-- Global default timer -->
+      <div style="display: inline-flex; align-items: center; gap: 0.5rem; margin-right: 1rem;">
+        <label for="global-default-timer" style="font-size: 0.9rem; color: var(--muted); white-space: nowrap;">Default Timer (seconds):</label>
+        <input type="number" id="global-default-timer" min="1" max="300" value="10" style="width: 70px; padding: 0.4rem 0.5rem; background: #0a0a2a; border: 1px solid var(--border); border-radius: 3px; color: var(--white); font-size: 0.85rem;">
+      </div>
       <!-- Test buttons -->
       <a id="test-board1-btn" href="{{ url_for('game', board_id='board1') }}" class="btn btn-gold">Test Board 1</a>
       <a id="test-board2-btn" href="{{ url_for('game', board_id='board2') }}" class="btn btn-gold hidden">Test Board 2</a>
@@ -85,6 +90,8 @@
         <label class="cell-label">Music Link (YouTube)</label>
         <input type="url" class="music-input" data-board="board1" data-cat-index="{{ loop.index0 }}" data-q-index="{{ q_idx }}" placeholder="https://..." value="{{ q.audio_link | default('') }}">
         <div class="music-link-error hidden">Please enter a YouTube link.</div>
+        <label class="cell-label">Buzz timer</label>
+        <input type="number" class="timer-input" data-board="board1" data-cat-index="{{ loop.index0 }}" data-q-index="{{ q_idx }}" placeholder="10" min="1" max="300" value="{{ q.timer_duration | default('') }}">
         <label class="no-dd-label"><input type="checkbox" class="no-dd-input" data-board="board1" data-cat-index="{{ loop.index0 }}" data-q-index="{{ q_idx }}"{% if q.dd_eligible is defined and not q.dd_eligible %} checked{% endif %}>No Daily Double</label>
       </div>
       {% endfor %}
@@ -114,6 +121,8 @@
         <label class="cell-label">Music Link (YouTube)</label>
         <input type="url" class="music-input" data-board="board2" data-cat-index="{{ loop.index0 }}" data-q-index="{{ q_idx }}" placeholder="https://..." value="{{ q.audio_link | default('') }}">
         <div class="music-link-error hidden">Please enter a YouTube link.</div>
+        <label class="cell-label">Buzz timer</label>
+        <input type="number" class="timer-input" data-board="board2" data-cat-index="{{ loop.index0 }}" data-q-index="{{ q_idx }}" placeholder="10" min="1" max="300" value="{{ q.timer_duration | default('') }}">
         <label class="no-dd-label"><input type="checkbox" class="no-dd-input" data-board="board2" data-cat-index="{{ loop.index0 }}" data-q-index="{{ q_idx }}"{% if q.dd_eligible is defined and not q.dd_eligible %} checked{% endif %}>No Daily Double</label>
       </div>
       {% endfor %}

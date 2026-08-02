@@ -11,3 +11,7 @@ applyTo: "**"
 ## Testing
 
 If possible always add unit tests for any new functionality or changes.
+
+## Styling
+
+Keep the css styling consistent with the rest of the project. If you are unsure, ask the user for guidance.

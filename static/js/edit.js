@@ -3,7 +3,8 @@
 const LS_KEYS = {
   board1: 'jeopardy-board-board1',
   board2: 'jeopardy-board-board2',
-  final:  'jeopardy-final'
+  final:  'jeopardy-final',
+  defaultTimer: 'jeopardy-default-timer'
 };
 
 // ── Tab switching ──────────────────────────────────────────────────────────────
@@ -35,14 +36,21 @@ function serializeBoard(boardId) {
       const aInput = document.querySelector(`.a-input[data-board="${boardId}"][data-cat-index="${catIdx}"][data-q-index="${qIdx}"]`);
       const mInput = document.querySelector(`.music-input[data-board="${boardId}"][data-cat-index="${catIdx}"][data-q-index="${qIdx}"]`);
       const nddInput = document.querySelector(`.no-dd-input[data-board="${boardId}"][data-cat-index="${catIdx}"][data-q-index="${qIdx}"]`);
-      questions.push({
+      const tInput = document.querySelector(`.timer-input[data-board="${boardId}"][data-cat-index="${catIdx}"][data-q-index="${qIdx}"]`);
+      const obj = {
         id: `q-${catIdx}-${qIdx}`,
         points: meta.point_multiplier * (qIdx + 1),
         question: qInput ? qInput.value.trim() : '',
         answer:   aInput ? aInput.value.trim() : '',
         audio_link: mInput ? mInput.value.trim() : '',
         dd_eligible: nddInput ? !nddInput.checked : true
-      });
+      };
+      // Only include timer_duration if set
+      const timerVal = tInput ? parseInt(tInput.value, 10) : NaN;
+      if (!isNaN(timerVal) && timerVal > 0) {
+        obj.timer_duration = timerVal;
+      }
+      questions.push(obj);
     }
     const origCat = meta.categories[catIdx];
     return {
@@ -77,10 +85,12 @@ function loadBoard(boardId) {
         const aInput = document.querySelector(`.a-input[data-board="${boardId}"][data-cat-index="${catIdx}"][data-q-index="${qIdx}"]`);
         const mInput = document.querySelector(`.music-input[data-board="${boardId}"][data-cat-index="${catIdx}"][data-q-index="${qIdx}"]`);
         const nddInput = document.querySelector(`.no-dd-input[data-board="${boardId}"][data-cat-index="${catIdx}"][data-q-index="${qIdx}"]`);
+        const tInput = document.querySelector(`.timer-input[data-board="${boardId}"][data-cat-index="${catIdx}"][data-q-index="${qIdx}"]`);
         if (qInput) qInput.value = q.question;
         if (aInput) aInput.value = q.answer;
         if (mInput) mInput.value = q.audio_link || '';
         if (nddInput) nddInput.checked = q.dd_eligible === false;
+        if (tInput) tInput.value = q.timer_duration || '';
       });
     });
   } catch {}
@@ -95,6 +105,35 @@ function loadFinal() {
     document.getElementById('final-question').value = d.question || '';
     document.getElementById('final-answer').value   = d.answer   || '';
   } catch {}
+}
+
+function loadDefaultTimer() {
+  const raw = localStorage.getItem(LS_KEYS.defaultTimer);
+  const defaultVal = raw ? parseInt(raw, 10) : 10;
+  const input = document.getElementById('global-default-timer');
+  if (input) {
+    input.value = isNaN(defaultVal) ? 10 : defaultVal;
+    updateTimerPlaceholders();
+  }
+}
+
+function saveDefaultTimer() {
+  const input = document.getElementById('global-default-timer');
+  if (input) {
+    const val = parseInt(input.value, 10);
+    if (!isNaN(val) && val >= 1 && val <= 300) {
+      localStorage.setItem(LS_KEYS.defaultTimer, val.toString());
+      updateTimerPlaceholders();
+    }
+  }
+}
+
+function updateTimerPlaceholders() {
+  const input = document.getElementById('global-default-timer');
+  const defaultVal = input ? (parseInt(input.value, 10) || 10) : 10;
+  document.querySelectorAll('.timer-input').forEach(el => {
+    el.placeholder = defaultVal.toString();
+  });
 }
 
 // ── Save All ──────────────────────────────────────────────────────────────────
@@ -290,8 +329,24 @@ function validateMusicInput(input) {
   return isValid;
 }
 
+function validateTimerInput(input) {
+  const val = (input.value || '').trim();
+  if (!val) {
+    input.classList.remove('invalid-timer');
+    return true;
+  }
+  const num = parseInt(val, 10);
+  const isValid = !isNaN(num) && num >= 1 && num <= 300;
+  input.classList.toggle('invalid-timer', !isValid);
+  return isValid;
+}
+
 function validateAllMusicInputs() {
   document.querySelectorAll('.music-input').forEach(validateMusicInput);
+}
+
+function validateAllTimerInputs() {
+  document.querySelectorAll('.timer-input').forEach(validateTimerInput);
 }
 
 // ── Reset ─────────────────────────────────────────────────────────────────────
@@ -737,10 +792,12 @@ document.addEventListener('DOMContentLoaded', () => {
   loadBoard('board1');
   loadBoard('board2');
   loadFinal();
+  loadDefaultTimer();
   initImageDrop();
   initCellSwap();
   initCategorySwap();
   validateAllMusicInputs();
+  validateAllTimerInputs();
   autoResizeAll();
 
   // Re-run after fonts finish loading — scrollHeight can be wrong if measured
@@ -754,6 +811,7 @@ document.addEventListener('DOMContentLoaded', () => {
   document.addEventListener('input', (e) => {
     if (e.target.matches('.q-input, .a-input')) autoResize(e.target);
     if (e.target.matches('.music-input')) validateMusicInput(e.target);
+    if (e.target.matches('.timer-input')) validateTimerInput(e.target);
   });
 
   // Lightbox close on backdrop click or Escape
@@ -781,6 +839,12 @@ document.addEventListener('DOMContentLoaded', () => {
   ['final-category', 'final-question', 'final-answer'].forEach(id => {
     document.getElementById(id).addEventListener('input', () => scheduleAutoSave('final'));
   });
+
+  // Save global default timer on change
+  const globalTimerInput = document.getElementById('global-default-timer');
+  if (globalTimerInput) {
+    globalTimerInput.addEventListener('input', saveDefaultTimer);
+  }
   // ───────────────────────────────────────────────────────────────────────────
 
   document.getElementById('import-input').addEventListener('change', handleImport);

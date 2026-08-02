@@ -14,6 +14,18 @@ let hostYouTubePlayerToken = 0;
 let hostYouTubeReady = false;
 let hostYouTubePendingPlay = false;
 
+// Buzz timer state
+let buzzTimerInterval = null;
+let buzzTimerStartTime = null;
+const BUZZ_TIMER_DURATION = 10; // seconds (default fallback)
+let currentTimerDuration = BUZZ_TIMER_DURATION; // Can be overridden per-question
+
+function getDefaultTimerDuration() {
+  const saved = localStorage.getItem('jeopardy-default-timer');
+  const val = saved ? parseInt(saved, 10) : BUZZ_TIMER_DURATION;
+  return (isNaN(val) || val < 1) ? BUZZ_TIMER_DURATION : val;
+}
+
 // Daily Double overlay state
 let ddData = null;   // { question_id, points, eligible_player, player_names, max_cap }
 let ddPhase = 'splash';
@@ -75,7 +87,10 @@ socket.on('dd_tiles_set', ({ question_ids }) => {
   });
 });
 
-socket.on('tile_revealed', ({ question_id, question, points, audio_link, is_daily_double, dd_player, dd_wager }) => {
+socket.on('tile_revealed', ({ question_id, question, points, audio_link, is_daily_double, dd_player, dd_wager, timer_duration }) => {
+  // Set timer duration for this question (or use default)
+  currentTimerDuration = (timer_duration != null && timer_duration > 0) ? timer_duration : getDefaultTimerDuration();
+  
   if (is_daily_double) {
     activeTile = { question_id, question, points: dd_wager, is_daily_double: true, dd_player, audio_link };
   } else {
@@ -559,6 +574,42 @@ function proceedRound() {
 }
 
 // ── Overlay buzz queue ────────────────────────────────────────────────────────
+function startBuzzTimer() {
+  stopBuzzTimer(); // Clear any existing timer
+  
+  const timerEl = document.getElementById('overlay-buzz-timer');
+  const fillEl = document.getElementById('overlay-buzz-timer-fill');
+  const textEl = document.getElementById('overlay-buzz-timer-text');
+  
+  if (!timerEl) return;
+  timerEl.classList.remove('hidden');
+  
+  buzzTimerStartTime = Date.now();
+  buzzTimerInterval = setInterval(() => {
+    const elapsed = (Date.now() - buzzTimerStartTime) / 1000;
+    const remaining = Math.max(0, currentTimerDuration - elapsed);
+    const percentage = (remaining / currentTimerDuration) * 100;
+    
+    if (fillEl) fillEl.style.width = `${percentage}%`;
+    if (textEl) textEl.textContent = Math.ceil(remaining);
+    
+    if (remaining <= 0) {
+      stopBuzzTimer();
+    }
+  }, 100);
+}
+
+function stopBuzzTimer() {
+  if (buzzTimerInterval) {
+    clearInterval(buzzTimerInterval);
+    buzzTimerInterval = null;
+  }
+  buzzTimerStartTime = null;
+  
+  const timerEl = document.getElementById('overlay-buzz-timer');
+  if (timerEl) timerEl.classList.add('hidden');
+}
+
 function renderOverlayBuzzQueue() {
   const el = document.getElementById('overlay-buzz-queue');
   const ctrl = document.getElementById('overlay-score-controls');
@@ -593,8 +644,13 @@ function renderOverlayBuzzQueue() {
     if (overlayBuzzerIndex < queue.length) {
       nameEl.textContent = queue[overlayBuzzerIndex];
       ctrl.classList.remove('hidden');
+      // Start timer for this player if not already running
+      if (!buzzTimerInterval) {
+        startBuzzTimer();
+      }
     } else {
       ctrl.classList.add('hidden');
+      stopBuzzTimer();
       // Auto-unblur when everyone in the queue has answered
       hostUnblurQuestion();
     }
@@ -604,6 +660,7 @@ function renderOverlayBuzzQueue() {
 // ── Overlay scoring ───────────────────────────────────────────────────────────
 function overlayScoreCorrect() {
   if (!activeTile) return;
+  stopBuzzTimer();
   const name = activeTile.is_daily_double ? activeTile.dd_player : currentBuzzQueue[overlayBuzzerIndex];
   if (!name) return;
   socket.emit('host_reveal_answer', { code: SESSION_CODE, question_id: activeTile.question_id });
@@ -617,6 +674,7 @@ function overlayScoreCorrect() {
 
 function overlayScoreWrong() {
   if (!activeTile) return;
+  stopBuzzTimer();
   const name = activeTile.is_daily_double ? activeTile.dd_player : currentBuzzQueue[overlayBuzzerIndex];
   if (!name) return;
   socket.emit('host_score_wrong', { code: SESSION_CODE, player_name: name, points: activeTile.points });

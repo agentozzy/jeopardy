@@ -129,6 +129,12 @@
       <!-- Score controls for current buzzer -->
       <div id="overlay-score-controls" class="overlay-score-controls hidden">
         <div id="overlay-buzzer-name" class="overlay-buzzer-name"></div>
+        <div id="overlay-buzz-timer" class="overlay-buzz-timer hidden">
+          <div class="buzz-timer-bar">
+            <div id="overlay-buzz-timer-fill" class="buzz-timer-fill"></div>
+          </div>
+          <div id="overlay-buzz-timer-text" class="buzz-timer-text">10</div>
+        </div>
         <div style="display:flex;gap:0.5rem;justify-content:center;margin-top:0.4rem">
           <button class="btn btn-success" onclick="overlayScoreCorrect()">✓ Correct</button>
           <button class="btn btn-danger" onclick="overlayScoreWrong()">✗ Wrong</button>

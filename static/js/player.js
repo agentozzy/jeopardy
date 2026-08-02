@@ -9,6 +9,18 @@ let canBuzz = false;
 let hasSubmittedWager = false;
 let hasSubmittedAnswer = false;
 
+// Buzz timer state
+let buzzTimerInterval = null;
+let buzzTimerStartTime = null;
+const BUZZ_TIMER_DURATION = 10; // seconds (default fallback)
+let currentTimerDuration = BUZZ_TIMER_DURATION; // Can be overridden per-question
+
+function getDefaultTimerDuration() {
+  const saved = localStorage.getItem('jeopardy-default-timer');
+  const val = saved ? parseInt(saved, 10) : BUZZ_TIMER_DURATION;
+  return (isNaN(val) || val < 1) ? BUZZ_TIMER_DURATION : val;
+}
+
 // ── Question content renderer ─────────────────────────────────────────────────
 
 function spaceUnderscores(text) {
@@ -88,7 +100,10 @@ socket.on('daily_double_wager_set', ({ player_name, wager }) => {
   document.getElementById('dd-wager-announcement').textContent = `Wager: €${wager}`;
 });
 
-socket.on('tile_revealed', ({ question, points, is_daily_double, dd_player, dd_wager }) => {
+socket.on('tile_revealed', ({ question, points, is_daily_double, dd_player, dd_wager, timer_duration }) => {
+  // Set timer duration for this question (or use default)
+  currentTimerDuration = (timer_duration != null && timer_duration > 0) ? timer_duration : getDefaultTimerDuration();
+  
   document.getElementById('dd-announcement').classList.add('hidden');
   document.getElementById('question-display').classList.add('hidden');
   document.getElementById('answer-display').classList.add('hidden');
@@ -103,6 +118,7 @@ socket.on('tile_revealed', ({ question, points, is_daily_double, dd_player, dd_w
 socket.on('answer_revealed', ({ answer }) => {
   canBuzz = false;
   document.getElementById('buzz-btn').disabled = true;
+  stopPlayerBuzzTimer();
 });
 
 socket.on('tile_used', () => {
@@ -115,6 +131,7 @@ socket.on('tile_used', () => {
   btn.classList.remove('buzzed');
   document.getElementById('buzz-status').textContent = '';
   document.getElementById('buzz-status').className = 'buzz-status';
+  stopPlayerBuzzTimer();
 });
 
 socket.on('buzz_update', ({ queue }) => {
@@ -123,14 +140,54 @@ socket.on('buzz_update', ({ queue }) => {
   if (pos === -1) {
     statusEl.textContent = '';
     statusEl.className = 'buzz-status';
+    stopPlayerBuzzTimer();
   } else if (pos === 0) {
     statusEl.textContent = '⚡ YOU ARE FIRST!';
     statusEl.className = 'buzz-status first';
+    startPlayerBuzzTimer();
   } else {
     statusEl.textContent = `#${pos + 1} in queue`;
     statusEl.className = 'buzz-status queued';
+    stopPlayerBuzzTimer();
   }
 });
+
+// ── Buzz Timer Functions ──────────────────────────────────────────────────────
+function startPlayerBuzzTimer() {
+  stopPlayerBuzzTimer(); // Clear any existing timer
+  
+  const timerEl = document.getElementById('player-buzz-timer');
+  const fillEl = document.getElementById('player-buzz-timer-fill');
+  const textEl = document.getElementById('player-buzz-timer-text');
+  
+  if (!timerEl) return;
+  timerEl.classList.remove('hidden');
+  
+  buzzTimerStartTime = Date.now();
+  buzzTimerInterval = setInterval(() => {
+    const elapsed = (Date.now() - buzzTimerStartTime) / 1000;
+    const remaining = Math.max(0, currentTimerDuration - elapsed);
+    const percentage = (remaining / currentTimerDuration) * 100;
+    
+    if (fillEl) fillEl.style.width = `${percentage}%`;
+    if (textEl) textEl.textContent = Math.ceil(remaining);
+    
+    if (remaining <= 0) {
+      stopPlayerBuzzTimer();
+    }
+  }, 100);
+}
+
+function stopPlayerBuzzTimer() {
+  if (buzzTimerInterval) {
+    clearInterval(buzzTimerInterval);
+    buzzTimerInterval = null;
+  }
+  buzzTimerStartTime = null;
+  
+  const timerEl = document.getElementById('player-buzz-timer');
+  if (timerEl) timerEl.classList.add('hidden');
+}
 
 socket.on('scores_updated', ({ scores }) => {
   const me = scores.find(s => s.name === myName);

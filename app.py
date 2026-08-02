@@ -587,7 +587,8 @@ def on_host_reveal_tile(data):
             "question_id": qid,
             "question": q_data["question"],
             "points": q_data["points"],
-            "audio_link": q_data.get("audio_link", "")
+            "audio_link": q_data.get("audio_link", ""),
+            "timer_duration": q_data.get("timer_duration")  # null if not set
         }, room=code)
 
 
@@ -762,6 +763,7 @@ def on_host_dd_set_wager(data):
         "question": q_data["question"],
         "points": q_data["points"],
         "audio_link": q_data.get("audio_link", ""),
+        "timer_duration": q_data.get("timer_duration"),
         "is_daily_double": True,
         "dd_player": player_name,
         "dd_wager": wager
