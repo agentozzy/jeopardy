@@ -4,7 +4,8 @@ const LS_KEYS = {
   board1: 'jeopardy-board-board1',
   board2: 'jeopardy-board-board2',
   final:  'jeopardy-final',
-  defaultTimer: 'jeopardy-default-timer'
+  defaultTimer: 'jeopardy-default-timer',
+  timerEnabled: 'jeopardy-timer-enabled'
 };
 
 // ── Tab switching ──────────────────────────────────────────────────────────────
@@ -46,18 +47,20 @@ function serializeBoard(boardId) {
         dd_eligible: nddInput ? !nddInput.checked : true
       };
       // Only include timer_duration if set
-      const timerVal = tInput ? parseInt(tInput.value, 10) : NaN;
+      const timerStr = tInput ? (tInput.value || '').trim() : '';
+      const timerVal = timerStr ? parseInt(timerStr, 10) : NaN;
       if (!isNaN(timerVal) && timerVal > 0) {
         obj.timer_duration = timerVal;
       }
       questions.push(obj);
     }
     const origCat = meta.categories[catIdx];
-    return {
+    const category = {
       id: origCat ? origCat.id : `cat-${catIdx}`,
       title: titleInput.value.trim(),
       questions
     };
+    return category;
   });
   return { label: meta.label, point_multiplier: meta.point_multiplier, categories };
 }
@@ -90,7 +93,11 @@ function loadBoard(boardId) {
         if (aInput) aInput.value = q.answer;
         if (mInput) mInput.value = q.audio_link || '';
         if (nddInput) nddInput.checked = q.dd_eligible === false;
-        if (tInput) tInput.value = q.timer_duration || '';
+        if (tInput && q.timer_duration != null && q.timer_duration !== '') {
+          tInput.value = q.timer_duration.toString();
+        } else if (tInput) {
+          tInput.value = '';
+        }
       });
     });
   } catch {}
@@ -113,7 +120,15 @@ function loadDefaultTimer() {
   const input = document.getElementById('global-default-timer');
   if (input) {
     input.value = isNaN(defaultVal) ? 10 : defaultVal;
-    updateTimerPlaceholders();
+  }
+  
+  // Load timer enabled state
+  const enabledRaw = localStorage.getItem(LS_KEYS.timerEnabled);
+  const timerEnabled = enabledRaw === null ? true : enabledRaw === 'true';
+  const toggle = document.getElementById('timer-enabled-toggle');
+  if (toggle) {
+    toggle.checked = timerEnabled;
+    updateTimerState(timerEnabled);
   }
 }
 
@@ -128,11 +143,39 @@ function saveDefaultTimer() {
   }
 }
 
+function saveTimerEnabled() {
+  const toggle = document.getElementById('timer-enabled-toggle');
+  if (toggle) {
+    localStorage.setItem(LS_KEYS.timerEnabled, toggle.checked.toString());
+    updateTimerState(toggle.checked);
+  }
+}
+
+function updateTimerState(enabled) {
+  const input = document.getElementById('global-default-timer');
+  if (input) {
+    input.disabled = !enabled;
+    input.style.opacity = enabled ? '1' : '0.5';
+  }
+  updateTimerPlaceholders();
+}
+
 function updateTimerPlaceholders() {
+  const toggle = document.getElementById('timer-enabled-toggle');
+  const timerEnabled = toggle ? toggle.checked : true;
   const input = document.getElementById('global-default-timer');
   const defaultVal = input ? (parseInt(input.value, 10) || 10) : 10;
+  
   document.querySelectorAll('.timer-input').forEach(el => {
-    el.placeholder = defaultVal.toString();
+    if (timerEnabled) {
+      el.placeholder = defaultVal.toString();
+      el.disabled = false;
+      el.style.opacity = '1';
+    } else {
+      el.placeholder = 'disabled';
+      el.disabled = true;
+      el.style.opacity = '0.5';
+    }
   });
 }
 
@@ -155,15 +198,22 @@ function saveAll() {
 // ── Export ────────────────────────────────────────────────────────────────────
 
 function exportAll() {
+  const defaultTimer = localStorage.getItem(LS_KEYS.defaultTimer) || '10';
+  const timerEnabled = localStorage.getItem(LS_KEYS.timerEnabled);
   const data = {
     board1: serializeBoard('board1'),
     board2: serializeBoard('board2'),
-    final:  serializeFinal()
+    final:  serializeFinal(),
+    defaultTimer: parseInt(defaultTimer, 10),
+    timerEnabled: timerEnabled === null ? true : timerEnabled !== 'false'
   };
   downloadJson(data, 'jeopardy-all.json');
 }
 
 function exportOne(which) {
+  const defaultTimer = localStorage.getItem(LS_KEYS.defaultTimer) || '10';
+  const timerEnabled = localStorage.getItem(LS_KEYS.timerEnabled);
+  
   let data, filename;
   if (which === 'final') {
     data = serializeFinal();
@@ -172,6 +222,11 @@ function exportOne(which) {
     data = serializeBoard(which);
     filename = `jeopardy-${which}.json`;
   }
+  
+  // Add timer settings to all exports
+  data.defaultTimer = parseInt(defaultTimer, 10);
+  data.timerEnabled = timerEnabled === null ? true : timerEnabled !== 'false';
+  
   downloadJson(data, filename);
 }
 
@@ -246,6 +301,13 @@ function handleImport(event) {
         localStorage.setItem(LS_KEYS.final, JSON.stringify(data.final));
         imported = true;
       }
+      // Restore timer settings if present (for combined format)
+      if (data.defaultTimer !== undefined) {
+        localStorage.setItem(LS_KEYS.defaultTimer, data.defaultTimer.toString());
+      }
+      if (data.timerEnabled !== undefined) {
+        localStorage.setItem(LS_KEYS.timerEnabled, data.timerEnabled.toString());
+      }
       // Single board format: has categories key directly
       if (!imported && data.categories) {
         // Can't tell which board — import into active tab's board
@@ -257,6 +319,13 @@ function handleImport(event) {
         } else if (tabId === 'tab-board2') {
           normalizeBoard(data, 'board2');
           localStorage.setItem(LS_KEYS.board2, JSON.stringify(data));
+        }
+        // Restore timer settings if present (for single board format)
+        if (data.defaultTimer !== undefined) {
+          localStorage.setItem(LS_KEYS.defaultTimer, data.defaultTimer.toString());
+        }
+        if (data.timerEnabled !== undefined) {
+          localStorage.setItem(LS_KEYS.timerEnabled, data.timerEnabled.toString());
         }
         imported = true;
       }
@@ -537,11 +606,13 @@ function _getCellValues(cell) {
   const aInput  = cell.querySelector('.a-input');
   const mInput  = cell.querySelector('.music-input');
   const nddInput = cell.querySelector('.no-dd-input');
+  const tInput  = cell.querySelector('.timer-input');
   return {
     question:    qInput  ? qInput.value  : '',
     answer:      aInput  ? aInput.value  : '',
     audio_link:  mInput  ? mInput.value  : '',
-    dd_eligible: nddInput ? !nddInput.checked : true
+    dd_eligible: nddInput ? !nddInput.checked : true,
+    timer_duration: tInput ? tInput.value : ''
   };
 }
 
@@ -550,6 +621,7 @@ function _setCellValues(cell, vals) {
   const aInput   = cell.querySelector('.a-input');
   const mInput   = cell.querySelector('.music-input');
   const nddInput = cell.querySelector('.no-dd-input');
+  const tInput   = cell.querySelector('.timer-input');
   // Remove ALL existing image previews (question and answer) before changing values
   cell.querySelectorAll('.q-img-preview').forEach(p => p.remove());
   if (qInput) {
@@ -571,6 +643,10 @@ function _setCellValues(cell, vals) {
     validateMusicInput(mInput);
   }
   if (nddInput) nddInput.checked = !vals.dd_eligible;
+  if (tInput) {
+    tInput.value = vals.timer_duration || '';
+    validateTimerInput(tInput);
+  }
 }
 
 function _getCategoryValues(boardId, catIdx) {
@@ -581,11 +657,13 @@ function _getCategoryValues(boardId, catIdx) {
     const aInput   = document.querySelector(`.a-input[data-board="${boardId}"][data-cat-index="${catIdx}"][data-q-index="${qIdx}"]`);
     const mInput   = document.querySelector(`.music-input[data-board="${boardId}"][data-cat-index="${catIdx}"][data-q-index="${qIdx}"]`);
     const nddInput = document.querySelector(`.no-dd-input[data-board="${boardId}"][data-cat-index="${catIdx}"][data-q-index="${qIdx}"]`);
+    const tInput   = document.querySelector(`.timer-input[data-board="${boardId}"][data-cat-index="${catIdx}"][data-q-index="${qIdx}"]`);
     questions.push({
       question:    qInput   ? qInput.value        : '',
       answer:      aInput   ? aInput.value        : '',
       audio_link:  mInput   ? mInput.value        : '',
-      dd_eligible: nddInput ? !nddInput.checked   : true
+      dd_eligible: nddInput ? !nddInput.checked   : true,
+      timer_duration: tInput ? tInput.value : ''
     });
   }
   return { title: titleInput ? titleInput.value : '', questions };
@@ -597,7 +675,7 @@ function _setCategoryValues(boardId, catIdx, vals) {
     titleInput.value = vals.title;
     titleInput.dispatchEvent(new Event('input', { bubbles: true }));
   }
-  for (let qIdx = 0; qIdx < 5; qIdx++) {
+  for (let qIdx = 0; qIdx < vals.questions.length && qIdx < 5; qIdx++) {
     const qInput = document.querySelector(`.q-input[data-board="${boardId}"][data-cat-index="${catIdx}"][data-q-index="${qIdx}"]`);
     if (!qInput) continue;
     const cell = qInput.closest('.admin-cell');
@@ -778,6 +856,13 @@ function handleImportTargeted(event, target) {
         const board = data[target] || data;
         normalizeBoard(board, target);
         localStorage.setItem(LS_KEYS[target], JSON.stringify(board));
+        // Restore timer settings if present
+        if (data.defaultTimer !== undefined) {
+          localStorage.setItem(LS_KEYS.defaultTimer, data.defaultTimer.toString());
+        }
+        if (data.timerEnabled !== undefined) {
+          localStorage.setItem(LS_KEYS.timerEnabled, data.timerEnabled.toString());
+        }
       }
       window.location.reload();
     } catch {
@@ -844,6 +929,12 @@ document.addEventListener('DOMContentLoaded', () => {
   const globalTimerInput = document.getElementById('global-default-timer');
   if (globalTimerInput) {
     globalTimerInput.addEventListener('input', saveDefaultTimer);
+  }
+  
+  // Save timer enabled toggle on change
+  const timerToggle = document.getElementById('timer-enabled-toggle');
+  if (timerToggle) {
+    timerToggle.addEventListener('change', saveTimerEnabled);
   }
   // ───────────────────────────────────────────────────────────────────────────
 

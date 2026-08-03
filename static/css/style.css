@@ -340,7 +340,6 @@ body {
   border-color: var(--gold);
 }
 .no-dd-label input[type="checkbox"]:checked::after {
-  content: '✓';
   position: absolute;
   top: 50%;
   left: 50%;
@@ -349,6 +348,14 @@ body {
   font-size: 0.75rem;
   font-weight: bold;
   line-height: 1;
+}
+
+#timer-enabled-toggle:hover {
+  border-color: var(--gold) !important;
+}
+#timer-enabled-toggle:checked {
+  background: var(--gold) !important;
+  border-color: var(--gold) !important;
 }
 
 .cat-title-input,
