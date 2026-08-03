@@ -729,6 +729,20 @@ def on_host_score_wrong(data):
     socketio.emit("scores_updated", {"scores": _scores_list(sess)}, room=code)
 
 
+@socketio.on("host_adjust_score")
+def on_host_adjust_score(data):
+    code = data.get("code", "")
+    if code not in sessions:
+        return
+    sess = sessions[code]
+    player_name = data.get("player_name", "")
+    amount = data.get("amount", 0)
+    if not player_name or amount == 0:
+        return
+    _adjust_score(sess, player_name, amount)
+    socketio.emit("scores_updated", {"scores": _scores_list(sess)}, room=code)
+
+
 # ── SocketIO: Daily Double ────────────────────────────────────────────────────
 
 @socketio.on("host_dd_set_wager")

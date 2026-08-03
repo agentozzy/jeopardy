@@ -884,7 +884,13 @@ body {
 
 .score-table { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
 .score-table td { padding: 0.3rem 0.4rem; vertical-align: middle; }
-.score-val { color: var(--gold); font-family: 'Oswald', sans-serif; font-size: 1rem; }
+.score-val { 
+  color: var(--gold); 
+  font-family: 'Oswald', sans-serif; 
+  font-size: 1rem; 
+  min-width: 60px;
+  text-align: right;
+}
 
 .btn-small  { padding: 0.25rem 0.6rem; font-size: 0.75rem; }
 .btn-success { background: #1a5c2a; color: #7fff9a; border: 1px solid #2a8c3a; border-radius: 3px; cursor: pointer; font-family: 'Oswald', sans-serif; }

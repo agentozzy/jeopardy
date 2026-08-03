@@ -714,6 +714,7 @@ function renderScores() {
   const tbody = document.getElementById('score-table-body');
   if (!scores.length) {
     tbody.innerHTML = '<tr><td colspan="3" style="color:var(--muted);font-size:0.8rem">No players yet</td></tr>';
+    updateAdjustPlayerDropdown();
     return;
   }
   tbody.innerHTML = scores.map(({ name, score }) => `
@@ -728,6 +729,46 @@ function renderScores() {
       </td>
     </tr>
   `).join('');
+  updateAdjustPlayerDropdown();
+}
+
+function updateAdjustPlayerDropdown() {
+  const select = document.getElementById('adjust-player');
+  if (!select) return;
+  const currentValue = select.value;
+  select.innerHTML = '<option value="">Select player...</option>' +
+    scores.map(({ name }) => `<option value="${escHtml(name)}">${escHtml(name)}</option>`).join('');
+  // Restore selection if player still exists
+  if (currentValue && scores.some(s => s.name === currentValue)) {
+    select.value = currentValue;
+  }
+}
+
+function adjustScore() {
+  const playerSelect = document.getElementById('adjust-player');
+  const amountInput = document.getElementById('adjust-amount');
+  
+  const playerName = playerSelect.value;
+  const amount = parseInt(amountInput.value, 10);
+  
+  if (!playerName) {
+    alert('Please select a player');
+    return;
+  }
+  
+  if (isNaN(amount) || amount === 0) {
+    alert('Please enter a valid amount (positive or negative)');
+    return;
+  }
+  
+  socket.emit('host_adjust_score', { 
+    code: SESSION_CODE, 
+    player_name: playerName, 
+    amount: amount 
+  });
+  
+  // Clear the input
+  amountInput.value = '';
 }
 
 function scoreCorrect(name, pts) {
