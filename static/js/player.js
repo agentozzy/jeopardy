@@ -46,6 +46,21 @@ socket.on('connect', () => {
   }
 });
 
+// Auto-sync when player returns to tab (fixes zombie connection issue)
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden && myName) {
+    // Player came back to this tab - request sync in case we missed events
+    socket.emit('player_request_sync', { code: SESSION_CODE });
+  }
+});
+
+// Also sync when page regains focus (for Safari/iOS)
+window.addEventListener('focus', () => {
+  if (myName) {
+    socket.emit('player_request_sync', { code: SESSION_CODE });
+  }
+});
+
 socket.on('join_confirmed', ({ name }) => {
   myName = name;
   sessionStorage.setItem(`jeopardy-name-${SESSION_CODE}`, name);

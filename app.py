@@ -500,6 +500,53 @@ def on_player_join(data):
         emit("scores_updated", {"scores": _scores_list(sess)})
         if sess["phase"] == "game":
             emit("game_started", {})
+            # Resync active question if there is one
+            active_qid = sess.get("active_tile")
+            if active_qid and active_qid not in sess["used_tiles"]:
+                q_data = _find_question(sess["board"], active_qid)
+                dd_state = sess.get("dd_state")
+                # Check if it's a daily double that hasn't had wager set yet
+                if active_qid in sess.get("daily_doubles", set()) and not dd_state:
+                    # DD revealed but wager not yet set
+                    last_sid = sess.get("last_correct_sid")
+                    eligible_name = None
+                    if last_sid and last_sid in sess["players"]:
+                        eligible_name = sess["players"][last_sid]["name"]
+                    player_names = [p["name"] for p in sess["players"].values() if p["active"]]
+                    max_cap = 2000 if sess.get("round", 1) == 2 else 1000
+                    emit("daily_double_revealed", {
+                        "question_id": active_qid,
+                        "points": q_data["points"],
+                        "eligible_player": eligible_name,
+                        "player_names": player_names,
+                        "max_cap": max_cap
+                    })
+                elif dd_state:
+                    # DD with wager set - question is visible
+                    emit("daily_double_wager_set", {
+                        "player_name": dd_state["player_name"],
+                        "wager": dd_state["wager"]
+                    })
+                    emit("tile_revealed", {
+                        "question_id": active_qid,
+                        "question": q_data["question"],
+                        "points": q_data["points"],
+                        "audio_link": q_data.get("audio_link", ""),
+                        "is_daily_double": True,
+                        "dd_player": dd_state["player_name"],
+                        "dd_wager": dd_state["wager"]
+                    })
+                else:
+                    # Regular question
+                    emit("tile_revealed", {
+                        "question_id": active_qid,
+                        "question": q_data["question"],
+                        "points": q_data["points"],
+                        "audio_link": q_data.get("audio_link", "")
+                    })
+                # Resync buzz queue if they're in it
+                if sess.get("buzz_queue"):
+                    emit("buzz_update", {"queue": sess["buzz_queue"]})
         elif sess["phase"] == "final_jeopardy":
             emit("game_started", {})
             emit("final_jeopardy_started", {"category": sess["final"]["category"]})
@@ -542,6 +589,87 @@ def on_disconnect():
                 "player_joined", {"players": _session_players_list(sess)}, room=code
             )
             break
+
+
+@socketio.on("player_request_sync")
+def on_player_request_sync(data):
+    """Handle player request to resync game state (for zombie connections)."""
+    code = data.get("code", "")
+    if code not in sessions:
+        return
+    sess = sessions[code]
+    sid = request.sid
+    
+    # Verify this player is in the session
+    if sid not in sess["players"]:
+        return
+    
+    # Re-join room in case they fell out
+    join_room(code)
+    
+    # Send current scores
+    emit("scores_updated", {"scores": _scores_list(sess)})
+    
+    # If game is active, resync game state
+    if sess["phase"] == "game":
+        emit("game_started", {})
+        
+        # Resync active question if there is one
+        active_qid = sess.get("active_tile")
+        if active_qid and active_qid not in sess["used_tiles"]:
+            q_data = _find_question(sess["board"], active_qid)
+            dd_state = sess.get("dd_state")
+            
+            # Check if it's a daily double that hasn't had wager set yet
+            if active_qid in sess.get("daily_doubles", set()) and not dd_state:
+                # DD revealed but wager not yet set
+                last_sid = sess.get("last_correct_sid")
+                eligible_name = None
+                if last_sid and last_sid in sess["players"]:
+                    eligible_name = sess["players"][last_sid]["name"]
+                player_names = [p["name"] for p in sess["players"].values() if p["active"]]
+                max_cap = 2000 if sess.get("round", 1) == 2 else 1000
+                emit("daily_double_revealed", {
+                    "question_id": active_qid,
+                    "points": q_data["points"],
+                    "eligible_player": eligible_name,
+                    "player_names": player_names,
+                    "max_cap": max_cap
+                })
+            elif dd_state:
+                # DD with wager set - question is visible
+                emit("daily_double_wager_set", {
+                    "player_name": dd_state["player_name"],
+                    "wager": dd_state["wager"]
+                })
+                emit("tile_revealed", {
+                    "question_id": active_qid,
+                    "question": q_data["question"],
+                    "points": q_data["points"],
+                    "audio_link": q_data.get("audio_link", ""),
+                    "is_daily_double": True,
+                    "dd_player": dd_state["player_name"],
+                    "dd_wager": dd_state["wager"]
+                })
+            else:
+                # Regular question
+                emit("tile_revealed", {
+                    "question_id": active_qid,
+                    "question": q_data["question"],
+                    "points": q_data["points"],
+                    "audio_link": q_data.get("audio_link", ""),
+                    "timer_duration": q_data.get("timer_duration")
+                })
+            
+            # Resync buzz queue if they're in it
+            if sess.get("buzz_queue"):
+                emit("buzz_update", {"queue": sess["buzz_queue"]})
+    
+    elif sess["phase"] == "final_jeopardy":
+        emit("game_started", {})
+        emit("final_jeopardy_started", {"category": sess["final"]["category"]})
+        if sess["final"]["question"]:
+            emit("final_question_revealed", {"question": sess["final"]["question"]})
 
 
 # ── SocketIO: Game flow ───────────────────────────────────────────────────────
