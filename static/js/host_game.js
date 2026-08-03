@@ -665,9 +665,7 @@ function overlayScoreCorrect() {
   if (!name) return;
   socket.emit('host_reveal_answer', { code: SESSION_CODE, question_id: activeTile.question_id });
   socket.emit('host_score_correct', { code: SESSION_CODE, player_name: name, points: activeTile.points });
-  if (activeTile.is_daily_double) {
-    hostMarkUsed();
-  } else {
+  if (!activeTile.is_daily_double) {
     socket.emit('host_clear_buzz', { code: SESSION_CODE });
   }
 }
@@ -679,7 +677,8 @@ function overlayScoreWrong() {
   if (!name) return;
   socket.emit('host_score_wrong', { code: SESSION_CODE, player_name: name, points: activeTile.points });
   if (activeTile.is_daily_double) {
-    hostMarkUsed();
+    // For Daily Double, reveal answer but don't auto-close
+    socket.emit('host_reveal_answer', { code: SESSION_CODE, question_id: activeTile.question_id });
   } else {
     // Advance to next buzzer without modifying server queue
     overlayBuzzerIndex++;
