@@ -488,3 +488,51 @@ def test_export_images_no_post_data(client):
     data = res.json
     assert data is not None
     assert "error" in data
+
+
+def test_export_images_with_final_jeopardy_image(client, tmp_path, monkeypatch):
+    """Test that export_images includes images from final jeopardy."""
+    from app import load_boards, app
+    
+    # Create a test image file
+    upload_dir = tmp_path / "uploads"
+    upload_dir.mkdir()
+    test_file = upload_dir / "final.jpg"
+    test_file.write_bytes(b"fake image data")
+    
+    monkeypatch.setitem(app.config, 'UPLOAD_FOLDER', str(upload_dir))
+    
+    boards = load_boards()
+    boards["final"]["question"] = "[img]/uploads/final.jpg[cap]Test caption"
+    
+    res = client.post(
+        "/export/images",
+        json={"board1": boards["board1"], "board2": boards["board2"], "final": boards["final"]},
+        content_type="application/json"
+    )
+    
+    assert res.status_code == 200
+    assert res.mimetype == "application/zip"
+
+
+def test_export_images_no_files_in_upload_folder(client, tmp_path, monkeypatch):
+    """Test export_images when upload folder is completely empty."""
+    from app import load_boards, app
+    
+    # Create empty upload directory
+    upload_dir = tmp_path / "uploads"
+    upload_dir.mkdir()
+    
+    monkeypatch.setitem(app.config, 'UPLOAD_FOLDER', str(upload_dir))
+    
+    boards = load_boards()
+    boards["board1"]["categories"][0]["questions"][0]["question"] = "[img]/uploads/nonexistent.jpg"
+    
+    res = client.post(
+        "/export/images",
+        json={"board1": boards["board1"], "board2": boards["board2"]},
+        content_type="application/json"
+    )
+    
+    assert res.status_code == 404
+    assert res.json["error"] == "No uploaded images found"

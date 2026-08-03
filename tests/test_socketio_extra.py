@@ -592,3 +592,175 @@ def test_submit_final_answer_non_player_sid_ignored(host_with_session):
     stranger.emit("submit_final_answer", {"code": code, "answer": "Paris"})
     assert sessions[code]["final"]["answers"] == {}
     stranger.disconnect()
+
+
+# ── Tests for on_host_adjust_score() ─────────────────────────────────────────
+
+def test_host_adjust_score_increases_score(host_with_session):
+    """Test that host_adjust_score handler increases player score."""
+    host, code = host_with_session
+    player = make_player(code, 'TestPlayer')
+    player.get_received()
+    
+    # Give player initial score
+    host.emit('host_score_correct', {'code': code, 'player_name': 'TestPlayer', 'points': 100})
+    host.get_received()
+    player.get_received()
+    
+    # Adjust score up by 50
+    host.emit('host_adjust_score', {'code': code, 'player_name': 'TestPlayer', 'amount': 50})
+    received = host.get_received()
+    
+    # Should emit scores_updated
+    scores_updated = next((r for r in received if r['name'] == 'scores_updated'), None)
+    assert scores_updated is not None
+    assert scores_updated['args'][0]['scores'][0]['score'] == 150
+    
+    player.disconnect()
+
+
+def test_host_adjust_score_decreases_score(host_with_session):
+    """Test that host_adjust_score handler decreases player score."""
+    host, code = host_with_session
+    player = make_player(code, 'TestPlayer')
+    player.get_received()
+    
+    # Give player initial score
+    host.emit('host_score_correct', {'code': code, 'player_name': 'TestPlayer', 'points': 200})
+    host.get_received()
+    player.get_received()
+    
+    # Adjust score down by 75
+    host.emit('host_adjust_score', {'code': code, 'player_name': 'TestPlayer', 'amount': -75})
+    received = host.get_received()
+    
+    # Should emit scores_updated
+    scores_updated = next((r for r in received if r['name'] == 'scores_updated'), None)
+    assert scores_updated is not None
+    assert scores_updated['args'][0]['scores'][0]['score'] == 125
+    
+    player.disconnect()
+
+
+def test_host_adjust_score_invalid_code():
+    """Test that host_adjust_score with invalid code is ignored."""
+    host = socketio.test_client(app)
+    host.emit('host_adjust_score', {'code': 'INVALID', 'player_name': 'Test', 'amount': 50})
+    received = host.get_received()
+    
+    # Should not emit anything
+    assert len(received) == 0
+    host.disconnect()
+
+
+def test_host_adjust_score_zero_amount(host_with_session):
+    """Test that host_adjust_score with zero amount is ignored."""
+    host, code = host_with_session
+    player = make_player(code, 'TestPlayer')
+    player.get_received()
+    
+    # Try to adjust with zero
+    host.emit('host_adjust_score', {'code': code, 'player_name': 'TestPlayer', 'amount': 0})
+    received = host.get_received()
+    
+    # Should not emit scores_updated
+    assert not any(r['name'] == 'scores_updated' for r in received)
+    
+    player.disconnect()
+
+
+def test_host_adjust_score_empty_player_name(host_with_session):
+    """Test that host_adjust_score with empty player name is ignored."""
+    host, code = host_with_session
+    
+    # Try to adjust with empty name
+    host.emit('host_adjust_score', {'code': code, 'player_name': '', 'amount': 50})
+    received = host.get_received()
+    
+    # Should not emit scores_updated
+    assert not any(r['name'] == 'scores_updated' for r in received)
+
+
+def test_host_adjust_score_nonexistent_player(host_with_session):
+    """Test that host_adjust_score with nonexistent player is handled gracefully."""
+    host, code = host_with_session
+    player = make_player(code, 'Alice')
+    player.get_received()
+    
+    # Try to adjust score for nonexistent player
+    host.emit('host_adjust_score', {'code': code, 'player_name': 'Bob', 'amount': 50})
+    received = host.get_received()
+    
+    # Should still emit scores_updated (even though no change)
+    scores_updated = next((r for r in received if r['name'] == 'scores_updated'), None)
+    assert scores_updated is not None
+    # Alice's score should still be 0
+    assert scores_updated['args'][0]['scores'][0]['score'] == 0
+    
+    player.disconnect()
+
+
+def test_host_create_session_with_boards_key():
+    """Test that host_create_session accepts boards dict (not just board)."""
+    client = socketio.test_client(app)
+    
+    board1 = {'categories': [{'questions': [
+        {'id': 'q1', 'question': 'Q1', 'answer': 'A1', 'points': 100, 'audio_link': ''}
+    ]}]}
+    board2 = {'categories': [{'questions': [
+        {'id': 'q2', 'question': 'Q2', 'answer': 'A2', 'points': 200, 'audio_link': ''}
+    ]}]}
+    
+    client.emit('host_create_session', {'boards': {'board1': board1, 'board2': board2}})
+    rec = client.get_received()
+    
+    assert any(r['name'] == 'session_created' for r in rec)
+    session_created = next(r for r in rec if r['name'] == 'session_created')
+    code = session_created['args'][0]['code']
+    
+    # Verify both boards are stored
+    assert code in sessions
+    assert sessions[code]['board'] == board1
+    assert sessions[code]['boards']['board1'] == board1
+    assert sessions[code]['boards']['board2'] == board2
+    
+    client.disconnect()
+
+
+def test_player_request_sync_invalid_code(host_with_session):
+    """Test that player_request_sync with invalid code is handled gracefully."""
+    host, code = host_with_session
+    player = make_player(code, 'TestPlayer')
+    player.get_received()
+    
+    # Request sync with wrong code
+    player.emit('player_request_sync', {'code': 'WRONG'})
+    received = player.get_received()
+    
+    # Should not receive any sync events
+    assert not any(r['name'] == 'game_started' for r in received)
+    
+    player.disconnect()
+
+
+def test_player_request_sync_from_non_player():
+    """Test that player_request_sync from non-player is ignored."""
+    host = socketio.test_client(app)
+    board = {'categories': [{'questions': [
+        {'id': 'q1', 'question': 'Q', 'answer': 'A', 'points': 100, 'audio_link': ''}
+    ]}]}
+    host.emit('host_create_session', {'board': board})
+    rec = host.get_received()
+    code = next(r['args'][0]['code'] for r in rec if r['name'] == 'session_created')
+    
+    host.emit('host_join_room', {'code': code})
+    host.get_received()
+    
+    # Host tries to request sync (but host is not in players)
+    host.emit('player_request_sync', {'code': code})
+    received = host.get_received()
+    
+    # Should not receive sync events
+    assert not any(r['name'] == 'game_started' for r in received)
+    
+    host.disconnect()

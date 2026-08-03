@@ -645,3 +645,264 @@ def test_player_request_sync_rejoins_room(host):
     assert any(r['name'] == 'scores_updated' for r in sync_received)
     
     player.disconnect()
+
+
+def test_player_join_reconnect_during_daily_double_round2(host):
+    """Test player reconnecting during daily double in round 2."""
+    board2 = {'categories': [{'questions': [
+        {'id': 'q1', 'question': 'Q1', 'answer': 'A1', 'points': 400, 'audio_link': ''},
+        {'id': 'q2', 'question': 'Q2', 'answer': 'A2', 'points': 800, 'audio_link': ''}
+    ]}]}
+    
+    host.emit('host_create_session', {'board': board2})
+    rec = host.get_received()
+    code = next(r['args'][0]['code'] for r in rec if r['name'] == 'session_created')
+    
+    host.emit('host_join_room', {'code': code})
+    host.get_received()
+    
+    player = make_player(code, 'TestPlayer')
+    player.get_received()
+    
+    # Start game and set round to 2
+    host.emit('host_start_game', {'code': code})
+    host.get_received()
+    player.get_received()
+    
+    sessions[code]['round'] = 2
+    sessions[code]['daily_doubles'] = {'q1'}
+    
+    # Reveal daily double tile
+    host.emit('host_reveal_tile', {'code': code, 'question_id': 'q1'})
+    host.get_received()
+    player.get_received()
+    
+    # Disconnect player
+    player.disconnect()
+    
+    # Reconnect player
+    player2 = make_player(code, 'TestPlayer')
+    received = player2.get_received()
+    
+    # Should receive daily_double_revealed with max_cap of 2000 for round 2
+    dd_revealed = next((r for r in received if r['name'] == 'daily_double_revealed'), None)
+    assert dd_revealed is not None
+    assert dd_revealed['args'][0]['max_cap'] == 2000
+    
+    player2.disconnect()
+
+
+def test_player_request_sync_during_daily_double_with_wager_set(host):
+    """Test player_request_sync when daily double wager has been set."""
+    board = {'categories': [{'questions': [
+        {'id': 'q1', 'question': 'Q1', 'answer': 'A1', 'points': 200, 'audio_link': ''},
+        {'id': 'q2', 'question': 'Q2', 'answer': 'A2', 'points': 400, 'audio_link': ''}
+    ]}]}
+    
+    host.emit('host_create_session', {'board': board})
+    rec = host.get_received()
+    code = next(r['args'][0]['code'] for r in rec if r['name'] == 'session_created')
+    
+    host.emit('host_join_room', {'code': code})
+    host.get_received()
+    
+    player = make_player(code, 'TestPlayer')
+    player.get_received()
+    
+    # Start game
+    host.emit('host_start_game', {'code': code})
+    host.get_received()
+    player.get_received()
+    
+    sessions[code]['daily_doubles'] = {'q1'}
+    
+    # Reveal daily double tile
+    host.emit('host_reveal_tile', {'code': code, 'question_id': 'q1'})
+    host.get_received()
+    player.get_received()
+    
+    # Set wager
+    host.emit('host_dd_set_wager', {'code': code, 'player_name': 'TestPlayer', 'wager': 500})
+    host.get_received()
+    player.get_received()
+    
+    # Request sync
+    player.emit('player_request_sync', {'code': code})
+    received = player.get_received()
+    
+    # Should receive both daily_double_wager_set and tile_revealed
+    wager_set = next((r for r in received if r['name'] == 'daily_double_wager_set'), None)
+    tile_revealed = next((r for r in received if r['name'] == 'tile_revealed'), None)
+    
+    assert wager_set is not None
+    assert wager_set['args'][0]['wager'] == 500
+    assert tile_revealed is not None
+    assert tile_revealed['args'][0]['is_daily_double'] == True
+    assert tile_revealed['args'][0]['dd_wager'] == 500
+    
+    player.disconnect()
+
+
+def test_player_request_sync_with_buzz_queue(host):
+    """Test player_request_sync resyncs buzz queue."""
+    board = {'categories': [{'questions': [
+        {'id': 'q1', 'question': 'Q1', 'answer': 'A1', 'points': 200, 'audio_link': ''}
+    ]}]}
+    
+    host.emit('host_create_session', {'board': board})
+    rec = host.get_received()
+    code = next(r['args'][0]['code'] for r in rec if r['name'] == 'session_created')
+    
+    host.emit('host_join_room', {'code': code})
+    host.get_received()
+    
+    player1 = make_player(code, 'Player1')
+    player1.get_received()
+    
+    player2 = make_player(code, 'Player2')
+    player2.get_received()
+    player1.get_received()  # Clear player1's queue
+    
+    # Start game
+    host.emit('host_start_game', {'code': code})
+    host.get_received()
+    player1.get_received()
+    player2.get_received()
+    
+    # Reveal tile
+    host.emit('host_reveal_tile', {'code': code, 'question_id': 'q1'})
+    host.get_received()
+    player1.get_received()
+    player2.get_received()
+    
+    # Player1 buzzes
+    player1.emit('buzz', {'code': code})
+    host.get_received()
+    player1.get_received()
+    player2.get_received()
+    
+    # Request sync
+    player1.emit('player_request_sync', {'code': code})
+    received = player1.get_received()
+    
+    # Should receive buzz_update
+    buzz_update = next((r for r in received if r['name'] == 'buzz_update'), None)
+    assert buzz_update is not None
+    # The queue in player_request_sync sends the full dict structure (line 666)
+    queue = buzz_update['args'][0]['queue']
+    assert len(queue) > 0
+    # Verify Player1 is in the queue (either as name string or in dict)
+    if isinstance(queue[0], dict):
+        assert any(entry['name'] == 'Player1' for entry in queue)
+    else:
+        assert 'Player1' in queue
+    
+    player1.disconnect()
+    player2.disconnect()
+
+
+def test_player_request_sync_during_final_jeopardy(host):
+    """Test player_request_sync during final jeopardy phase."""
+    board = {'categories': [{'questions': [
+        {'id': 'q1', 'question': 'Q1', 'answer': 'A1', 'points': 200, 'audio_link': ''}
+    ]}]}
+    
+    host.emit('host_create_session', {
+        'board': board,
+        'final_setup': {'category': 'Test Category', 'question': 'Test Q?', 'answer': 'Test A'}
+    })
+    rec = host.get_received()
+    code = next(r['args'][0]['code'] for r in rec if r['name'] == 'session_created')
+    
+    host.emit('host_join_room', {'code': code})
+    host.get_received()
+    
+    player = make_player(code, 'TestPlayer')
+    player.get_received()
+    
+    # Manually set phase to final_jeopardy
+    sessions[code]['phase'] = 'final_jeopardy'
+    sessions[code]['final']['category'] = 'Test Category'
+    sessions[code]['final']['question'] = 'Test Question?'
+    
+    # Request sync
+    player.emit('player_request_sync', {'code': code})
+    received = player.get_received()
+    
+    # Should receive game_started, final_jeopardy_started, and final_question_revealed
+    game_started = next((r for r in received if r['name'] == 'game_started'), None)
+    final_started = next((r for r in received if r['name'] == 'final_jeopardy_started'), None)
+    question_revealed = next((r for r in received if r['name'] == 'final_question_revealed'), None)
+    
+    assert game_started is not None
+    assert final_started is not None
+    assert final_started['args'][0]['category'] == 'Test Category'
+    assert question_revealed is not None
+    assert question_revealed['args'][0]['question'] == 'Test Question?'
+    
+    player.disconnect()
+
+
+def test_player_reconnect_dd_with_eligible_player(host):
+    """Test player reconnecting when DD is revealed and there's an eligible player."""
+    board = {'categories': [{'questions': [
+        {'id': 'q1', 'question': 'Q1', 'answer': 'A1', 'points': 200, 'audio_link': ''},
+        {'id': 'q2', 'question': 'Q2', 'answer': 'A2', 'points': 400, 'audio_link': ''}
+    ]}]}
+    
+    host.emit('host_create_session', {'board': board})
+    rec = host.get_received()
+    code = next(r['args'][0]['code'] for r in rec if r['name'] == 'session_created')
+    
+    host.emit('host_join_room', {'code': code})
+    host.get_received()
+    
+    eligible = make_player(code, 'EligiblePlayer')
+    eligible.get_received()
+    
+    other = make_player(code, 'OtherPlayer')
+    other.get_received()
+    eligible.get_received()  # Clear eligible's queue
+    
+    # Start game
+    host.emit('host_start_game', {'code': code})
+    host.get_received()
+    eligible.get_received()
+    other.get_received()
+    
+    # Make eligible player answer correctly to set last_correct_sid
+    sessions[code]['daily_doubles'] = set()
+    host.emit('host_reveal_tile', {'code': code, 'question_id': 'q1'})
+    host.get_received()
+    eligible.get_received()
+    other.get_received()
+    
+    host.emit('host_score_correct', {'code': code, 'player_name': 'EligiblePlayer', 'points': 200})
+    host.get_received()
+    eligible.get_received()
+    other.get_received()
+    
+    host.emit('host_mark_used', {'code': code, 'question_id': 'q1'})
+    host.get_received()
+    eligible.get_received()
+    other.get_received()
+    
+    # Now reveal a daily double (eligible player is still connected)
+    sessions[code]['daily_doubles'] = {'q2'}
+    host.emit('host_reveal_tile', {'code': code, 'question_id': 'q2'})
+    host.get_received()
+    eligible.get_received()
+    other.get_received()
+    
+    # Disconnect and reconnect OTHER player (eligible player stays connected)
+    other.disconnect()
+    other2 = make_player(code, 'OtherPlayer')
+    received = other2.get_received()
+    
+    # Should receive daily_double_revealed with eligible_player set to EligiblePlayer
+    dd_revealed = next((r for r in received if r['name'] == 'daily_double_revealed'), None)
+    assert dd_revealed is not None
+    assert dd_revealed['args'][0]['eligible_player'] == 'EligiblePlayer'
+    
+    eligible.disconnect()
+    other2.disconnect()
