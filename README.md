@@ -39,7 +39,7 @@ A self-hosted, real-time multiplayer Jeopardy web app built with Flask and Socke
 
 ## Running with Docker
 
-The image is published to GitHub Container Registry on every push to `main`. You only need two files — no local clone required:
+The image is published to GitHub Container Registry when a version tag (for example, `1.7.1`) is pushed. You only need two files — no local clone required:
 
 ```bash
 # Download the compose file and example env
@@ -56,7 +56,7 @@ docker compose down   # to stop
 
 The app will be available at `http://localhost:5000`. Docker pulls `ghcr.io/oneautumnmango/jeopardy:latest` automatically — no local build needed.
 
-To get the latest image after an update:
+To get the latest image after a tagged release:
 
 ```bash
 docker compose pull && docker compose up -d
